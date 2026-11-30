@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart' hide Text;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -81,6 +82,16 @@ Future<bool> saveToDevice(BuildContext context,
         {required String path, required String name}) =>
     _saveLocal(context, path, name);
 
+/// 保存の画面から戻ったあとの案内。利用者が取りやめた場合は null。
+///
+/// Web では、ブラウザのダウンロードを始めるだけで、成功しても [saved] は null になる。
+/// 保存し終えたかは分からないので、始めたことを知らせる。
+@visibleForTesting
+String? savedMessage(String name, Object? saved, {required bool web}) {
+  if (web) return '「$name」のダウンロードを開始しました。端末の保存先を確認してください';
+  return saved == null ? null : '「$name」を保存しました';
+}
+
 Future<bool> _saveLocal(BuildContext context, String path, String name) async {
   final messenger = ScaffoldMessenger.of(context);
   messenger.showSnackBar(SnackBar(content: Text('「$name」を読み込んでいます…')));
@@ -95,8 +106,9 @@ Future<bool> _saveLocal(BuildContext context, String path, String name) async {
           video: const {'mp4', 'mov', 'm4v', 'webm'}.contains(ext)),
     );
     messenger.hideCurrentSnackBar();
-    if (saved == null) return false; // 利用者が取りやめた
-    messenger.showSnackBar(SnackBar(content: Text('「$name」を保存しました')));
+    final message = savedMessage(name, saved, web: kIsWeb);
+    if (message == null) return false; // 利用者が取りやめた
+    messenger.showSnackBar(SnackBar(content: Text(message)));
     return true;
   } catch (e) {
     // 読み込み・保存の画面が使えないときは、ブラウザで開く。

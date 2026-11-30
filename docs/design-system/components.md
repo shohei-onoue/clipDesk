@@ -75,3 +75,7 @@ Ink背景、高さ56。左からダッシュボード（view_cozy）／ホーム
 画面の文字は `lib/widgets/ruby_text.dart` の `Text` を使います（標準の `Text` と同じ引数。ファイルでは `import 'package:flutter/material.dart' hide Text;` と併せて読み込む）。ふりがながオフのときは標準の `Text` と同じ表示です。オンのときは、辞書にある漢字の上に、文字の半分の大きさのふりがなを付け、行が上へ高くなります。手でふりがなを付ける箇所は `ruby: false` にします。
 
 設定で変わる値（`AppColors`・`nightTheme`）は、`const` の中に書けません。文字が大きいときに広げたい寸法は `Responsive.tx`（標準のとき `x` と同じ）か、最小の高さ（`minHeight`）で指定します。
+
+## UpdateNotice
+
+実装：`lib/widgets/update_notice.dart`。新しい版が公開されているときだけ、メイン画面のアップバーの下に出すお知らせです。情報面（gray）にAmberの枠、「新しいバージョンがあります」と、Blueの「更新」ボタン（高さ44以上）。「あとで」は置きません。文字が大きいとき（中・大）は、ボタンを下の段に全幅で置きます。

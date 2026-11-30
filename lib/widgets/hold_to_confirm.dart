@@ -1,4 +1,5 @@
-import 'package:flutter/gestures.dart' show kTouchSlop;
+import 'package:flutter/gestures.dart'
+    show GestureBinding, kPrimaryButton, kTouchSlop;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 
@@ -11,6 +12,7 @@ import 'ruby_text.dart';
 /// [child] を押している間、画面の中心に出るドーナツグラフが12時の位置から時計回りに塗りつぶされ、
 /// 1周（12時に戻る）したら [onConfirmed] を呼ぶ。途中で離したり指を動かしたりすると、
 /// 塗りは戻り、実行しない。ポップアップには、残り秒数と [popupMessage] を出す。
+/// 反応するのは指とマウスの左ボタンだけ。押している間に、ほかの指などが触れた場合もやめる。
 class HoldToConfirm extends StatefulWidget {
   const HoldToConfirm({
     super.key,
@@ -54,7 +56,7 @@ class _HoldToConfirmState extends State<HoldToConfirm>
         ..addStatusListener((s) {
           if (s == AnimationStatus.completed) {
             HapticFeedback.mediumImpact();
-            _pointer = null;
+            _forgetPointer();
             _hidePopup();
             widget.onConfirmed();
             // 実行が始まったら、塗りを戻しておく（失敗して画面に残っても、もう一度押せる）。
@@ -62,7 +64,7 @@ class _HoldToConfirmState extends State<HoldToConfirm>
           }
         });
 
-  /// 押している指。2本目の指は数えない。
+  /// 押している指。押していないときは null。
   int? _pointer;
   Offset _downPosition = Offset.zero;
   DateTime? _downAt;
@@ -70,6 +72,7 @@ class _HoldToConfirmState extends State<HoldToConfirm>
 
   @override
   void dispose() {
+    _forgetPointer();
     _hidePopup();
     _c.dispose();
     super.dispose();
@@ -100,8 +103,10 @@ class _HoldToConfirmState extends State<HoldToConfirm>
   }
 
   void _down(PointerDownEvent e) {
-    if (widget.busy || _pointer != null) return;
+    if (widget.busy || _pointer != null || e.buttons != kPrimaryButton) return;
     _pointer = e.pointer;
+    // 押している間は、画面全体の操作を見る。
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onAnyPointer);
     _downPosition = e.position;
     _downAt = DateTime.now();
     _showPopup();
@@ -109,9 +114,25 @@ class _HoldToConfirmState extends State<HoldToConfirm>
   }
 
   /// 指が動いたら、画面のスクロールやスライドのつもりなので、やめる。
+  /// 途中でマウスの別のボタンを押した場合もやめる。
   void _move(PointerMoveEvent e) {
     if (e.pointer != _pointer) return;
-    if ((e.position - _downPosition).distance <= kTouchSlop) return;
+    if (e.buttons == kPrimaryButton &&
+        (e.position - _downPosition).distance <= kTouchSlop) {
+      return;
+    }
+    _abort();
+  }
+
+  /// ほかの指などが触れたら、やめる。押している間にカードが閉じたり、
+  /// 別の画面へ移ったりしたあとに、実行されないようにする。
+  void _onAnyPointer(PointerEvent e) {
+    if (e.pointer == _pointer) return;
+    if (e is PointerDownEvent || e is PointerMoveEvent) _abort();
+  }
+
+  /// 操作をやめる。離したときの案内も出さない。
+  void _abort() {
     _downAt = null;
     _release();
   }
@@ -133,9 +154,15 @@ class _HoldToConfirmState extends State<HoldToConfirm>
 
   /// 途中でやめる：塗りを戻す。
   void _release() {
-    _pointer = null;
+    _forgetPointer();
     _hidePopup();
     _c.value = 0;
+  }
+
+  void _forgetPointer() {
+    if (_pointer == null) return;
+    _pointer = null;
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onAnyPointer);
   }
 
   @override

@@ -19,7 +19,7 @@ import '../widgets/hold_to_confirm.dart';
 import '../widgets/ruby_text.dart';
 
 /// スタッフ管理（責任者のみ）。登録済みのスタッフを一覧で表示する。
-/// 右下の「＋」から招待画面（/staff/invite）へ進む。
+/// 右下の招待ボタン（人に＋のアイコン）から招待画面（/staff/invite）へ進む。
 /// 権限：全員が依頼も編集もできる。責任者の印は、招待するときに付ける。
 /// 編集できるのはログイン者本人の情報（名前・メールアドレス・パスワード）だけ。
 /// 削除（承認の取り消し）は、5秒の長押し。自分の情報は削除できない。
@@ -41,7 +41,8 @@ class StaffAdminScreen extends StatelessWidget {
           backgroundColor: PartColors.toggleFill,
           foregroundColor: AppColors.on(PartColors.toggleFill),
           onPressed: () => Navigator.of(context).pushNamed('/staff/invite'),
-          child: AppIcon(AppIcons.addCircle,
+          // 人を招待する操作なので、人に＋のアイコン（Figma の一覧にないため Material）。
+          child: Icon(Icons.person_add_alt_1,
               size: 32, color: AppColors.on(PartColors.toggleFill)),
         ),
         body: SafeArea(
@@ -150,6 +151,10 @@ class _UserTileState extends State<_UserTile> {
     return SwipeHold(
       popupMessage: 'このまま押し続けると\n$name の情報を削除します',
       shortPressMessage: '$seconds秒間、長押しするとスタッフ情報を削除します',
+      assistiveLabel: '$name の情報を削除（確認してから実行します）',
+      confirmTitle: 'スタッフ情報を削除します',
+      confirmMessage: '$name の登録情報と権限を削除します。',
+      confirmButton: '削除する',
     );
   }
 
@@ -463,6 +468,8 @@ class _EditDialogState extends State<_EditDialog> {
       _busy = true;
       _error = null;
     });
+    // エラーの案内を分けるため、どこまで進んだかを覚えておく。
+    var passwordDone = newPassword.isEmpty;
     try {
       if (newPassword.isNotEmpty) {
         // パスワードの変更は、現在のパスワードで本人確認（再認証）してから行う。
@@ -473,11 +480,14 @@ class _EditDialogState extends State<_EditDialog> {
         await user.reauthenticateWithCredential(EmailAuthProvider.credential(
             email: user.email!, password: _currentPassword.text));
         await user.updatePassword(newPassword);
+        passwordDone = true;
       }
+      final lastName = _lastName.text.trim();
+      final firstName = _firstName.text.trim();
+      // ログインのたびに認証側の名前で users を上書きするため、認証側も同じ名前にする。
+      await Services.updateDisplayName(joinName(lastName, firstName));
       await Services.repo.updateStaffProfile(widget.user.uid,
-          lastName: _lastName.text.trim(),
-          firstName: _firstName.text.trim(),
-          email: email);
+          lastName: lastName, firstName: firstName, email: email);
       if (mounted) Navigator.of(context).pop(true);
     } on FirebaseAuthException catch (e) {
       if (mounted) {
@@ -490,6 +500,8 @@ class _EditDialogState extends State<_EditDialog> {
             'weak-password' => 'エラー：新しいパスワードが弱すぎます。6文字以上の別の文字列にしてください',
             'too-many-requests' => 'エラー：試行が多すぎます。しばらく待ってから、もう一度お試しください',
             'requires-recent-login' => 'エラー：本人確認が切れています。ログインし直してから、もう一度お試しください',
+            _ when passwordDone =>
+              'エラー：名前を保存できませんでした（${e.code}）。通信を確認して、もう一度お試しください',
             _ => 'エラー：パスワードを変更できませんでした（${e.code}）。通信を確認して、もう一度お試しください',
           };
         });

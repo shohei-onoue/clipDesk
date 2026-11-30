@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
@@ -9,11 +9,14 @@ import '../core/app_colors.dart';
 import '../core/japanese_speech.dart';
 import '../core/part_colors.dart';
 import '../core/read_aloud.dart';
+import 'ruby_text.dart';
 
 const voiceUnavailableNotice =
     'エラー：このブラウザ・端末では音声入力が使えません。マイクの許可を確認するか、文字で入力してください';
 const voiceFailedNotice = 'エラー：音声を聞き取れませんでした。もう一度マイクを押してください';
 const voiceSilentNotice = 'エラー：音声が聞こえませんでした。もう一度マイクを押してください';
+const voiceNotStartedNotice =
+    'エラー：マイクを開始できませんでした。マイクの許可を確認して、もう一度マイクを押してください';
 
 /// 音声認識のエラーの種類に合った、次の操作の案内。
 String voiceErrorNotice(String code) => switch (code) {
@@ -30,16 +33,20 @@ String voiceErrorNotice(String code) => switch (code) {
 ///
 /// iPhone の Safari では、音声認識が「終わった」の合図を返さないことがある。
 /// 合図を待つと聞き取り中のまま固まるため、無音の時間と全体の時間を自分で計って終える。
+/// 認識が始まるまでは、マイクの許可の画面に答えている途中のことがあるので、長く待つ。
 class VoiceInput extends ChangeNotifier {
   VoiceInput({SpeechToText? speech}) : _speech = speech ?? SpeechToText();
 
-  /// 話し始めを待つ時間。
+  /// 認識が始まるまで（マイクの許可の画面を含む）を待つ時間。
+  static const openWait = Duration(seconds: 60);
+
+  /// 認識が始まってから、話し始めを待つ時間。
   static const startWait = Duration(seconds: 10);
 
   /// 話し終わってから、聞き取りを終えるまでの時間。
   static const silence = Duration(seconds: 5);
 
-  /// 1回の聞き取りの上限。
+  /// 認識が始まってからの、1回の聞き取りの上限。
   static const maxListen = Duration(seconds: 60);
 
   /// いま音声認識を使っている入力欄。認識の機能はアプリで1つだけなので、同時には使えない。
@@ -105,8 +112,7 @@ class VoiceInput extends ChangeNotifier {
       final base = controller.text.trim();
       var written = controller.text;
       _update(listening: true, clearNotice: true);
-      _maxTimer = Timer(maxListen, stop);
-      _arm(startWait);
+      _arm(openWait, voiceNotStartedNotice);
       // ここから先はマイクのボタンが「とめる」になる。開始の返事が来なくても押せるようにする。
       _starting = false;
       await _speech.listen(
@@ -116,13 +122,15 @@ class VoiceInput extends ChangeNotifier {
           if (session != _session) return;
           // 止めたあとに届く結果は、利用者が入力欄を直していたら書き込まない。
           if (!listening && controller.text != written) return;
-          _heard = true;
           final spoken = r.recognizedWords;
           written = base.isEmpty ? spoken : '$base $spoken';
           controller.value = TextEditingValue(
               text: written,
               selection: TextSelection.collapsed(offset: written.length));
-          if (listening) _arm(silence);
+          if (listening) {
+            _markStarted();
+            _arm(silence);
+          }
         },
       );
     } catch (e) {
@@ -138,19 +146,30 @@ class VoiceInput extends ChangeNotifier {
   }
 
   /// [wait] の間、新しい結果が届かなければ、聞き取りを終える。
-  void _arm(Duration wait) {
+  /// [timeoutNotice] があれば、終えるときに知らせる。
+  void _arm(Duration wait, [String? timeoutNotice]) {
     _silenceTimer?.cancel();
     _silenceTimer = Timer(wait, () {
       stop();
-      // 話し始めを待つ間に何も届かなければ、聞こえなかったことを知らせる。
-      if (wait == startWait) _update(notice: voiceSilentNotice);
+      if (timeoutNotice != null) _update(notice: timeoutNotice);
     });
+  }
+
+  /// 認識が始まった合図か最初の結果が届いたら、上限の時間を計り始める。
+  void _markStarted() {
+    if (_heard) return;
+    _heard = true;
+    _maxTimer = Timer(maxListen, stop);
   }
 
   void _onStatus(int session, String status) {
     if (session != _session) return;
     if (status == SpeechToText.listeningStatus) {
-      _heard = true;
+      // 話している途中にも届くので、話し始めを待つのは最初の1回だけ。
+      if (listening && !_heard) {
+        _markStarted();
+        _arm(startWait, voiceSilentNotice);
+      }
     } else if (_heard && listening) {
       // 前の聞き取りの終了の合図が遅れて届いても、始まる前なら無視する。
       _finish();
@@ -163,6 +182,8 @@ class VoiceInput extends ChangeNotifier {
     }
     _finish();
     _update(notice: voiceErrorNotice(error.errorMsg));
+    // 画面だけでなく、認識の機能も終える（マイクを使ったままにしない）。
+    unawaited(_quietly(_speech.cancel));
   }
 
   /// 画面の「聞き取り中」を終える。認識の機能の返事は待たない。
@@ -265,13 +286,16 @@ class VoiceListeningOverlay extends StatelessWidget {
                 children: [
                   Icon(Icons.mic, size: 80, color: color),
                   // 円の大きさは固定なので、文字の大きさの設定は掛けない。
-                  Text('押すと止まります',
-                      textScaler: TextScaler.noScaling,
-                      style: TextStyle(
-                          fontFamily: 'NotoSansJP',
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: color)),
+                  // 長押しで読み上げると音声がマイクに入るため、この文字は操作を受けない。
+                  IgnorePointer(
+                    child: Text('押すと止まります',
+                        textScaler: TextScaler.noScaling,
+                        style: TextStyle(
+                            fontFamily: 'NotoSansJP',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: color)),
+                  ),
                 ],
               ),
             ),

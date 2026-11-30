@@ -109,7 +109,7 @@ class RequestRepository {
     }
   }
 
-  // ---- スタッフの権限・承認（責任者のみ書き込み可）----
+  // ---- スタッフの権限（招待された本人の登録で付く。責任者は削除だけ）----
   Stream<StaffAccess> watchAccess(String uid) =>
       _db.collection('roles').doc(uid).snapshots().map((s) => s.exists
           ? StaffAccess.fromRole(s.data()?['role'],
@@ -128,14 +128,8 @@ class RequestRepository {
                   firstName: d.data()['firstName'] as String? ?? '')
           ]);
 
-  /// 権限の割り当て（ルールでも責任者以外は拒否）。いまの画面からは呼ばない。
-  /// 区分は全員「両方」（`staff`）。責任者の印だけ切り替える。
-  Future<void> setStaffAccess(String uid, {required bool manager}) => _db
-      .collection('roles')
-      .doc(uid)
-      .set({'role': StaffAccess.roleValue, 'manager': manager});
-
-  /// スタッフの名前・メールアドレス（users/{uid} の表示用の値）を直す。責任者だけ。
+  /// ログイン者本人の名前・メールアドレス（users/{uid} の表示用の値）を直す。
+  /// 他人の分は直せない（ルールでも拒否）。
   /// 姓・名を別々に保存し、結合した name も同時に更新する。
   Future<void> updateStaffProfile(String uid,
           {required String lastName,

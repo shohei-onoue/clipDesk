@@ -87,13 +87,44 @@ void main() {
     voice.dispose();
   });
 
+  testWidgets('マイクの許可に答えている間は打ち切らず、始まってから時間を計る', (tester) async {
+    final voice = VoiceInput(speech: speech);
+    await voice.start(TextEditingController());
+    await tester.pump(VoiceInput.startWait * 3);
+    expect(voice.listening, isTrue);
+
+    speech.statusListener!(SpeechToText.listeningStatus);
+    await tester.pump(VoiceInput.startWait - const Duration(seconds: 1));
+    expect(voice.listening, isTrue);
+    // 話し始めの合図がもう一度届いても、待ち時間は延びない。
+    speech.statusListener!(SpeechToText.listeningStatus);
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(voice.listening, isFalse);
+    expect(voice.notice, voiceSilentNotice);
+    voice.dispose();
+  });
+
+  testWidgets('認識が始まらないままのときは、終えて知らせる', (tester) async {
+    final voice = VoiceInput(speech: speech);
+    await voice.start(TextEditingController());
+    await tester.pump(VoiceInput.openWait + const Duration(milliseconds: 100));
+    expect(voice.listening, isFalse);
+    expect(voice.notice, voiceNotStartedNotice);
+    expect(speech.stops, 1);
+    voice.dispose();
+  });
+
   testWidgets('話し続けても、上限の時間で終える', (tester) async {
     final voice = VoiceInput(speech: speech);
     await voice.start(TextEditingController());
-    for (var i = 0; i < 20; i++) {
-      speech.onResult == null ? null : speech.say('あ' * (i + 1));
-      await tester.pump(const Duration(seconds: 4));
+    for (var i = 0; i < 15; i++) {
+      speech.say('あ' * (i + 1));
+      await tester.pump(const Duration(seconds: 4) -
+          const Duration(milliseconds: 10));
     }
+    expect(voice.listening, isTrue);
+    speech.say('あ');
+    await tester.pump(const Duration(seconds: 1));
     expect(voice.listening, isFalse);
     voice.dispose();
   });
@@ -131,6 +162,10 @@ void main() {
     await voice.start(TextEditingController());
     speech.errorListener!(SpeechRecognitionError('not-allowed', false));
     expect(voice.listening, isFalse);
+    expect(voice.notice, contains('マイクが許可されていません'));
+    expect(speech.cancels, 1, reason: '認識の機能も終える');
+    // エラーのあとは、時間切れの案内で上書きしない。
+    await tester.pump(VoiceInput.openWait * 2);
     expect(voice.notice, contains('マイクが許可されていません'));
     voice.dispose();
   });
@@ -186,7 +221,8 @@ void main() {
                 Stack(children: [VoiceListeningOverlay(voice: voice)]))));
     await voice.start(TextEditingController());
     await tester.pump();
-    await tester.tap(find.text('押すと止まります'));
+    // 文字の上を押しても、下のボタンが受け取る。
+    await tester.tapAt(tester.getCenter(find.text('押すと止まります')));
     await tester.pump();
     expect(voice.listening, isFalse);
     expect(find.text('押すと止まります'), findsNothing);

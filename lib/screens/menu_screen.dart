@@ -11,6 +11,7 @@ import '../widgets/app_header.dart';
 import '../widgets/confirm_logout.dart';
 import '../widgets/notification_bell.dart';
 import '../widgets/role_builder.dart';
+import '../widgets/update_notice.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/ruby_text.dart';
 
@@ -46,6 +47,8 @@ class MenuScreen extends StatelessWidget {
               leadingTooltip: 'ログアウト',
               onLeading: () => confirmAndLogout(context),
             ),
+            // 新しい版が公開されているときだけ、「更新」ボタンを出す（メイン画面だけ）。
+            const UpdateNotice(),
             // 未読の通知があるときだけ、アプリバーの下に通知アイコンを出す。
             const NotificationBell(),
             Expanded(

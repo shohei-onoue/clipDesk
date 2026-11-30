@@ -665,16 +665,15 @@ void main() {
     expect(await repo.watchRole('none').first, isNull);
   });
 
-  test('責任者の承認：スタッフとして付与し、責任者の印は別に持つ', () async {
+  test('スタッフの権限：roles が無ければ承認待ち。責任者の印は別に持つ', () async {
     expect(await repo.watchAccess('u1').first, same(StaffAccess.none));
-    await repo.setStaffAccess('u1', manager: false);
+    final ref = db.collection('roles').doc('u1');
+    await ref.set({'role': 'staff', 'manager': false});
     var a = await repo.watchAccess('u1').first;
     expect([a.canRequest, a.canEdit, a.manager], [true, true, false]);
-    await repo.setStaffAccess('u1', manager: true);
+    await ref.set({'role': 'staff', 'manager': true});
     a = await repo.watchAccess('u1').first;
     expect([a.canRequest, a.canEdit, a.manager], [true, true, true]);
-    expect((await db.collection('roles').doc('u1').get()).data()!['role'],
-        'staff');
   });
 
   test('承認画面の一覧：登録アカウント（users）を返す', () async {

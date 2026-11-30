@@ -15,4 +15,16 @@ class Services {
 
   static String? get uid =>
       uidOverride ?? FirebaseAuth.instance.currentUser?.uid;
+
+  /// テスト用：認証の表示名の変更を差し替える。
+  static Future<void> Function(String name)? displayNameOverride;
+
+  /// ログイン中のユーザーの、認証（Firebase Authentication）側の表示名を変える。
+  static Future<void> updateDisplayName(String name) async {
+    final override = displayNameOverride;
+    if (override != null) return override(name);
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw FirebaseAuthException(code: 'no-current-user');
+    await user.updateDisplayName(name);
+  }
 }

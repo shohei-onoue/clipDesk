@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart' hide Text;
 
+import '../core/app_update.dart';
 import '../core/app_colors.dart';
 import '../core/part_colors.dart';
 import '../core/app_text.dart';
@@ -149,7 +150,10 @@ class AppDrawer extends StatelessWidget {
                         ),
                       ),
                     ),
-                    Text('Version 1.0.0',
+                    Text(
+                        AppUpdate.buildNumber.isEmpty
+                            ? 'Version 1.0.0'
+                            : 'Version 1.0.0 (${AppUpdate.buildNumber})',
                         style: AppText.noto(r.x(12),
                             weight: FontWeight.w400,
                             color: PartColors.drawerVersion,

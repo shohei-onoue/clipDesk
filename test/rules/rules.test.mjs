@@ -305,17 +305,28 @@ test('スタッフ: 依頼の作成と、他人の依頼の受付（編集開始
   await assertSucceeds(getDoc(doc(db(STAFF), 'requests', 's1')));
 });
 
-test('責任者: 他人の役割を付与・変更・取り消しできる。責任者以外・自分自身は不可', async () => {
+test('責任者: 他人の役割は取り消しだけできる。付与・変更と、自分の取り消しは不可', async () => {
   await seed();
-  await assertSucceeds(setDoc(doc(db(MGR), 'roles', NOROLE), { role: 'editor', manager: false }));
-  await assertSucceeds(setDoc(doc(db(MGR), 'roles', NOROLE), { role: 'staff', manager: false }));
-  await assertSucceeds(deleteDoc(doc(db(MGR), 'roles', NOROLE)));
-  await assertFails(setDoc(doc(db(MGR), 'roles', NOROLE), { role: 'boss', manager: false }));
-  await assertFails(setDoc(doc(db(MGR), 'roles', NOROLE), { role: 'editor', manager: false, extra: 1 }));
-  await assertFails(setDoc(doc(db(MGR), 'roles', MGR), { role: 'staff', manager: false })); // 自分は不可
-  await assertFails(setDoc(doc(db(STAFF), 'roles', NOROLE), { role: 'staff', manager: false })); // 責任者以外
+  const role = { role: 'staff', manager: false };
+  await assertFails(setDoc(doc(db(MGR), 'roles', NOROLE), role)); // 付与（承認）
+  await assertFails(setDoc(doc(db(MGR), 'roles', STAFF), { role: 'staff', manager: true })); // 変更
+  await assertFails(setDoc(doc(db(MGR), 'roles', MGR), role)); // 自分
+  await assertFails(setDoc(doc(db(STAFF), 'roles', NOROLE), role)); // 責任者以外
   await assertFails(setDoc(doc(db(NOROLE), 'roles', NOROLE), { role: 'staff', manager: true })); // 自己昇格
-  await assertSucceeds(getDoc(doc(db(MGR), 'roles', NOROLE)));
+  await assertFails(deleteDoc(doc(db(MGR), 'roles', MGR))); // 自分は消せない
+  await assertFails(deleteDoc(doc(db(STAFF), 'roles', REQ))); // 責任者以外
+  await assertSucceeds(getDoc(doc(db(MGR), 'roles', STAFF)));
+  await assertSucceeds(deleteDoc(doc(db(MGR), 'roles', STAFF)));
+});
+
+test('責任者: 他人のプロフィールは削除だけできる。本人は自分の分を直せる', async () => {
+  await seed();
+  await assertFails(updateDoc(doc(db(MGR), 'users', NOROLE), { name: '別の名前' }));
+  await assertFails(updateDoc(doc(db(MGR), 'users', NOROLE), { email: 'z@x.y' }));
+  await assertSucceeds(setDoc(doc(db(MGR), 'users', MGR), { name: '本人', email: 'm@x.y' }));
+  await assertSucceeds(updateDoc(doc(db(MGR), 'users', MGR), { name: '直した名前' }));
+  await assertFails(deleteDoc(doc(db(MGR), 'users', MGR)));
+  await assertSucceeds(deleteDoc(doc(db(MGR), 'users', NOROLE)));
 });
 
 test('責任者: 全アカウント（users）を読める。他の人は自分だけ', async () => {
@@ -327,19 +338,19 @@ test('責任者: 全アカウント（users）を読める。他の人は自分�
 
 test('招待: 責任者だけが作れる。本人は確認済みメールで、招待どおりの権限だけ自分に付けられる', async () => {
   await seed();
-  const inv = { role: 'editor', manager: false, invitedBy: MGR, createdAt: serverTimestamp() };
+  const inv = { role: 'staff', manager: false, invitedBy: MGR, createdAt: serverTimestamp() };
   await assertSucceeds(setDoc(doc(db(MGR), 'invites', 'new@x.y'), inv));
   await assertFails(setDoc(doc(db(STAFF), 'invites', 'z@x.y'), { ...inv, invitedBy: STAFF }));
   const me = (uid, email, verified = true) =>
     env.authenticatedContext(uid, { email, email_verified: verified }).firestore();
   // 招待どおり → 成功。権限の水増し・責任者化・他人の招待・未確認メールは不可
-  await assertFails(setDoc(doc(me('n1', 'new@x.y'), 'roles', 'n1'), { role: 'staff', manager: false }));
-  await assertFails(setDoc(doc(me('n1', 'new@x.y'), 'roles', 'n1'), { role: 'editor', manager: true }));
-  await assertFails(setDoc(doc(me('n1', 'other@x.y'), 'roles', 'n1'), { role: 'editor', manager: false }));
-  await assertFails(setDoc(doc(me('n1', 'new@x.y', false), 'roles', 'n1'), { role: 'editor', manager: false }));
+  await assertFails(setDoc(doc(me('n1', 'new@x.y'), 'roles', 'n1'), { role: 'editor', manager: false }));
+  await assertFails(setDoc(doc(me('n1', 'new@x.y'), 'roles', 'n1'), { role: 'staff', manager: true }));
+  await assertFails(setDoc(doc(me('n1', 'other@x.y'), 'roles', 'n1'), { role: 'staff', manager: false }));
+  await assertFails(setDoc(doc(me('n1', 'new@x.y', false), 'roles', 'n1'), { role: 'staff', manager: false }));
   await assertSucceeds(getDoc(doc(me('n1', 'new@x.y'), 'invites', 'new@x.y')));
   await assertFails(getDoc(doc(me('n1', 'other@x.y'), 'invites', 'new@x.y')));
-  await assertSucceeds(setDoc(doc(me('n1', 'new@x.y'), 'roles', 'n1'), { role: 'editor', manager: false }));
+  await assertSucceeds(setDoc(doc(me('n1', 'new@x.y'), 'roles', 'n1'), { role: 'staff', manager: false }));
   await assertSucceeds(deleteDoc(doc(me('n1', 'new@x.y'), 'invites', 'new@x.y')));
 });
 

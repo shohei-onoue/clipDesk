@@ -15,10 +15,10 @@ service cloud.firestore {
     function isRequester() { return hasRole('requester'); }
 
     // 役割は 'staff'（スタッフ：依頼も編集もできる）に統一。旧データの 'requester'／'editor' も、同じ権限として扱う。
-    // 役割は管理者（Firebaseコンソール／Admin SDK）だけが設定する。
     // 利用者は自分の役割を読めるが、書き換えられない。
-    // 承認画面（責任者）から、責任者だけが他人の役割を付与・変更・取り消しできる。
-    // 自分自身の役割は書き換えられない（昇格・誤って降格を防ぐ）。最初の責任者はコンソールで登録する。
+    // 役割は、招待された本人が登録するときにだけ付く（責任者の印も招待で決まる）。
+    // 責任者ができるのは、他人の役割の取り消し（削除）だけ。変えるときは、削除してから招待し直す。
+    // 最初の責任者は、Firebaseコンソール（Admin SDK）で登録する。
     function isManager() {
       return signedIn()
         && exists(/databases/$(database)/documents/roles/$(request.auth.uid))
@@ -28,10 +28,6 @@ service cloud.firestore {
 
     match /roles/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isManager());
-      allow create, update: if isManager() && request.auth.uid != uid
-        && request.resource.data.keys().hasOnly(['role', 'manager'])
-        && request.resource.data.role == 'staff'
-        && request.resource.data.manager is bool;
       // 招待メールで登録した本人が、招待された内容どおりの権限を自分に付ける（メール確認済みのときだけ）。
       allow create: if signedIn() && request.auth.uid == uid
         && request.auth.token.email_verified == true
@@ -39,8 +35,8 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['role', 'manager'])
         && request.resource.data.role == get(/databases/$(database)/documents/invites/$(request.auth.token.email.lower())).data.role
         && request.resource.data.manager == get(/databases/$(database)/documents/invites/$(request.auth.token.email.lower())).data.manager;
-      // 削除は、管理者本人の分も可（自分の情報を消す場合）。
-      allow delete: if isManager();
+      // 自分の分は削除できない（管理者がいなくなるのを防ぐ）。
+      allow delete: if isManager() && request.auth.uid != uid;
     }
 
     // 招待（責任者がメールで招待した人の権限）。ID はメールアドレス（小文字）。
@@ -64,9 +60,7 @@ service cloud.firestore {
       allow read: if signedIn() && (request.auth.uid == uid || isManager());
       allow write: if signedIn() && request.auth.uid == uid
         && !('role' in request.resource.data);
-      // 責任者は、自分以外のスタッフの名前（姓・名・結合した name）・メールアドレスを直し、情報を削除できる。
-      allow update: if isManager() && request.auth.uid != uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'lastName', 'firstName', 'email']);
+      // 責任者は、自分以外のスタッフの情報を削除できる（書き換えはできない）。
       allow delete: if isManager() && request.auth.uid != uid;
     }
 

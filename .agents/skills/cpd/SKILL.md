@@ -12,8 +12,8 @@ description: clipdeskの変更をコミット・プッシュし、Web版をビ�
 3. 変更ファイルだけを `git add` する（`git add -A lib` など。`build/` や秘密情報は含めない）。
 4. コミットする。メッセージは日本語で変更内容を端的に書き、末尾に会話のsystem-reminderで指定された Co-Authored-By 行を付ける。
 5. `git push` する。
-6. `flutter build web --release` でWeb版をビルドする。
-7. `firebase deploy --only hosting` でデプロイする（公開先: https://clipdesk-app.web.app）。
+6. `sh scripts/deploy_web.sh` で、Web版のビルドとデプロイをする（公開先: https://clipdesk-app.web.app）。
+7. 公開版は必ずこのスクリプトで作る。ビルド番号（日時）が入り、古い版を使っている人のメイン画面に「更新」ボタンが出る。`flutter build web --release` を直接使うと、ボタンが出なくなる。
 8. コミットID・プッシュ結果・デプロイ結果を3行以内で報告する。
 9. 起動（または再起動）のたびに、前回の追記以降の変更内容を `~/Desktop/work_log.md` の今日の日付の見出し（`## 日付`）の下にある小タイトル `### clipdesk` の直下へ、箇条書き1〜2行で端的に追記する（日付見出しが無ければ作る。小タイトル `### clipdesk` が無ければ日付見出しの下に作ってから追記する。既にある場合は新しく作らず、そのタイトル下の末尾へ追加する）。`git diff` で変更を確認して書く。
 
