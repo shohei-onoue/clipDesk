@@ -140,7 +140,8 @@ class SettingsScreen extends StatelessWidget {
   }
 }
 
-/// 画面下の保存ボタン。押すと、いまの設定をログイン中のユーザーの設定として保存する。
+/// 画面下の保存ボタン。押すと、いまの設定をログイン中のユーザーの設定として保存し、
+/// 保存できたらホーム（メイン画面）へ戻る。
 class _SaveBar extends StatefulWidget {
   @override
   State<_SaveBar> createState() => _SaveBarState();
@@ -159,19 +160,19 @@ class _SaveBarState extends State<_SaveBar> {
     if (!mounted) return;
     setState(() {
       _busy = false;
-      _result = ok
-          ? '保存しました。次にログインしたときも、この設定になります。'
-          : '保存できませんでした。通信を確認して、もう一度お試しください。';
+      _result = ok ? null : '保存できませんでした。通信を確認して、もう一度お試しください。';
     });
+    // 保存している間に、ほかの画面へ移り始めていたら、そのままにする。
+    if (ok && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      Navigator.of(context).pushNamedAndRemoveUntil('/menu', (_) => false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final r = context.r;
-    final unsaved = AppSettings.instance.unsaved;
-    final note =
-        _result ?? (unsaved ? '変更はまだ保存していません。保存すると、あなたの設定として残ります。' : null);
-    final canSave = !_busy && unsaved;
+    final note = _result;
+    final canSave = !_busy && AppSettings.instance.unsaved;
     return Container(
       padding: EdgeInsets.fromLTRB(r.x(14), r.x(10), r.x(14), r.x(12)),
       decoration: BoxDecoration(
@@ -201,7 +202,7 @@ class _SaveBarState extends State<_SaveBar> {
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(r.x(10))),
             ),
-            child: Text(_busy ? '保存しています…' : '設定を保存する',
+            child: Text(_busy ? '保存しています…' : '設定を保存',
                 // 文字の色は style で決まる（押せないときは、画面の文字の色）。
                 style: AppText.dark(r.x(18),
                     color: canSave ? PartColors.saveButtonText : null)),

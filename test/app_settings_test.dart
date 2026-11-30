@@ -4,6 +4,7 @@ import 'package:clipdesk/core/ruby_dictionary.dart';
 import 'package:clipdesk/screens/settings_screen.dart';
 import 'package:clipdesk/widgets/detail_widgets.dart';
 import 'package:clipdesk/widgets/ruby_text.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -32,7 +33,7 @@ void main() {
     expect(AppColors.gray, AppColors.white.withValues(alpha: 0.08));
   });
 
-  testWidgets('「設定を保存する」の文字色は、配色ごとに決まっている', (tester) async {
+  testWidgets('「設定を保存」の文字色は、配色ごとに決まっている', (tester) async {
     const black = Color(0xFF111111);
     final expected = {
       AppPalette.standard: AppPalette.standard.white,
@@ -53,7 +54,7 @@ void main() {
       await tester
           .pumpWidget(MaterialApp(home: SettingsScreen(key: UniqueKey())));
       await tester.pump();
-      final label = find.text('設定を保存する');
+      final label = find.text('設定を保存');
       final button = tester.widget<FilledButton>(
           find.ancestor(of: label, matching: find.byType(FilledButton)));
       expect(button.onPressed, isNotNull, reason: palette.label);
@@ -61,6 +62,55 @@ void main() {
           find.descendant(of: label, matching: find.byType(RichText)));
       expect(text.text.style!.color, expected[palette], reason: palette.label);
     }
+  });
+
+  group('「設定を保存」を押したあと', () {
+    Future<void> openSettings(WidgetTester t) async {
+      await t.pumpWidget(MaterialApp(
+        routes: {
+          '/': (_) => const Scaffold(body: Text('ログイン')),
+          '/menu': (_) => const Scaffold(body: Text('ホーム画面')),
+          '/settings': (_) => const SettingsScreen(),
+        },
+      ));
+      final nav = t.state<NavigatorState>(find.byType(Navigator));
+      nav.pushReplacementNamed('/menu');
+      await t.pumpAndSettle();
+      nav.pushNamed('/settings');
+      await t.pumpAndSettle();
+    }
+
+    tearDown(() async {
+      await settings.bindUser(null);
+      settings.dbOverride = null;
+    });
+
+    testWidgets('保存できたら、ホーム画面へ戻る', (t) async {
+      final db = FakeFirebaseFirestore();
+      settings.dbOverride = db;
+      await settings.bindUser('u1');
+      // ふりがなをオンにすると文言を探せないので、配色を変える。
+      await settings.setPalette(AppPalette.ocean);
+      await openSettings(t);
+      await t.tap(find.byType(FilledButton));
+      await t.pumpAndSettle();
+      expect(find.byType(SettingsScreen), findsNothing);
+      expect(find.text('ホーム画面'), findsOneWidget);
+      expect(t.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
+      final saved = (await db.collection('users').doc('u1').get()).data()!;
+      expect((saved['settings'] as Map)['palette'], 'ocean');
+    });
+
+    testWidgets('保存できないときは、設定画面のまま知らせる', (t) async {
+      // ユーザーと結び付いていないので、保存に失敗する。
+      await settings.setPalette(AppPalette.ocean);
+      await openSettings(t);
+      await t.tap(find.byType(FilledButton));
+      await t.pumpAndSettle();
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(
+          find.textContaining('保存できませんでした', findRichText: true), findsWidgets);
+    });
   });
 
   test('文字の大きさは、小・中・大が 1・1.5・2 倍', () {

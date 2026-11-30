@@ -164,6 +164,12 @@ class AppSettings extends ChangeNotifier {
   /// ログイン中のユーザーの ID。設定はこのユーザーの `users/{uid}.settings` に保存する。
   String? _uid;
 
+  /// テスト用：ユーザーの設定の読み書き先を差し替える。
+  @visibleForTesting
+  FirebaseFirestore? dbOverride;
+
+  FirebaseFirestore get _db => dbOverride ?? FirebaseFirestore.instance;
+
   /// 画面で変えたが、まだユーザーの設定として保存していない変更があるか。
   bool _unsaved = false;
   bool get unsaved => _unsaved;
@@ -264,8 +270,7 @@ class AppSettings extends ChangeNotifier {
     if (uid == null) return;
     Map<String, dynamic>? saved;
     try {
-      final d =
-          await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      final d = await _db.collection('users').doc(uid).get();
       saved = d.data()?['settings'] as Map<String, dynamic>?;
     } catch (_) {
       return; // 読めなければ、いまの表示のまま。
@@ -291,7 +296,7 @@ class AppSettings extends ChangeNotifier {
     final uid = _uid;
     if (uid == null) return false;
     try {
-      await FirebaseFirestore.instance
+      await _db
           .collection('users')
           .doc(uid)
           .set({'settings': toMap()}, SetOptions(merge: true));
