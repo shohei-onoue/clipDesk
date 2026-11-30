@@ -52,8 +52,9 @@ void main() {
     expect(delete(), findsOneWidget);
   });
 
-  testWidgets('自分のカードは編集できる', (t) async {
+  testWidgets('自分のカードは編集できて、削除ボタンがない', (t) async {
     await open(t, '依頼 太郎');
+    expect(delete(), findsNothing);
     await t.tap(label('編集').hitTestable());
     await t.pumpAndSettle();
     expect(label('スタッフ情報を編集'), findsOneWidget);

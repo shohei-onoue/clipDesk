@@ -555,7 +555,9 @@ class _Field extends StatelessWidget {
       textAlignVertical: TextAlignVertical.center,
       // iOS Safariは16px未満の入力欄でフォーカス時に拡大するため16px以上にする
       style: AppText.noto(r.x(13) < 16 ? 16 : r.x(13),
-          weight: FontWeight.w400, height: 1.3),
+          weight: FontWeight.w400,
+          color: PartColors.loginFieldText,
+          height: 1.3),
       decoration: InputDecoration(
         constraints: BoxConstraints.tightFor(height: height),
         filled: true,
@@ -563,7 +565,7 @@ class _Field extends StatelessWidget {
         hintText: hint,
         hintStyle: AppText.noto(r.x(13) < 16 ? 16 : r.x(13),
             weight: FontWeight.w400,
-            color: AppColors.ink.withValues(alpha: 0.5),
+            color: PartColors.loginFieldHint,
             height: 1.3),
         suffixIcon: suffix,
         contentPadding: EdgeInsets.symmetric(horizontal: r.x(14)),

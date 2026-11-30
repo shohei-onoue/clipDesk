@@ -22,7 +22,7 @@ import '../widgets/ruby_text.dart';
 /// 右下の「＋」から招待画面（/staff/invite）へ進む。
 /// 権限：全員が依頼も編集もできる。責任者の印は、招待するときに付ける。
 /// 編集できるのはログイン者本人の情報（名前・メールアドレス・パスワード）だけ。
-/// 削除（承認の取り消し）は、5秒の長押し。
+/// 削除（承認の取り消し）は、5秒の長押し。自分の情報は削除できない。
 class StaffAdminScreen extends StatelessWidget {
   const StaffAdminScreen({super.key});
 
@@ -109,7 +109,7 @@ class _UserTile extends StatefulWidget {
   const _UserTile({super.key, required this.user, required this.isMe});
   final StaffUser user;
 
-  /// ログイン者本人のカード。「ログイン」の印を付ける。編集できるのは、このカードだけ。
+  /// ログイン者本人のカード。「ログイン」の印を付ける。編集できるのはこのカードだけで、削除はできない。
   final bool isMe;
 
   @override
@@ -132,18 +132,10 @@ class _UserTileState extends State<_UserTile> {
   Future<void> _delete() async {
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
-    final nav = Navigator.of(context);
-    final isMe = widget.isMe;
     try {
       await Services.repo
           .deleteStaff(widget.user.uid, email: widget.user.email);
-      if (isMe) {
-        // 自分の情報を消したので、ログアウトして最初の画面へ戻る。
-        await FirebaseAuth.instance.signOut();
-        nav.pushNamedAndRemoveUntil('/', (_) => false);
-      } else {
-        messenger.showSnackBar(const SnackBar(content: Text('スタッフ情報を削除しました')));
-      }
+      messenger.showSnackBar(const SnackBar(content: Text('スタッフ情報を削除しました')));
     } catch (e) {
       messenger.showSnackBar(
           SnackBar(content: Text('エラー：削除できませんでした（$e）。通信を確認して、もう一度お試しください')));
@@ -156,9 +148,7 @@ class _UserTileState extends State<_UserTile> {
     final seconds = HoldToConfirm.defaultDuration.inSeconds;
     final name = u.name.isEmpty ? u.email : u.name;
     return SwipeHold(
-      popupMessage: widget.isMe
-          ? 'このまま押し続けると\nあなたの情報を削除して\nログアウトします'
-          : 'このまま押し続けると\n$name の情報を削除します',
+      popupMessage: 'このまま押し続けると\n$name の情報を削除します',
       shortPressMessage: '$seconds秒間、長押しするとスタッフ情報を削除します',
     );
   }
@@ -188,7 +178,7 @@ class _UserTileState extends State<_UserTile> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                // 名前・メールアドレスの2行と、管理者権限のバッジは、同じ高さの中央にそろえる。
+                // 名前（と「承認待ち」）と、管理者権限のバッジは、同じ高さの中央にそろえる。
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
@@ -232,10 +222,6 @@ class _UserTileState extends State<_UserTile> {
                               ],
                             );
                           }(),
-                          Text(u.email,
-                              style: AppText.dark(r.x(13),
-                                  color:
-                                      AppColors.white.withValues(alpha: 0.7))),
                           if (!a.approved && !waiting)
                             Text('承認待ち',
                                 style: AppText.dark(r.x(13),
@@ -256,7 +242,7 @@ class _UserTileState extends State<_UserTile> {
             ],
           ),
         );
-        // 左にスワイプすると、ボタンが現れる（編集は本人のカードだけ。削除は長押し）。
+        // 左にスワイプすると、ボタンが現れる（本人のカードは編集、ほかのカードは長押しの削除）。
         final swipe = SwipeActions(
           actions: [
             if (widget.isMe)
@@ -264,13 +250,14 @@ class _UserTileState extends State<_UserTile> {
                   icon: Icons.edit_outlined,
                   label: '編集',
                   color: AppColors.blue,
-                  onTap: () => _edit(a)),
-            SwipeAction(
-                icon: Icons.delete_outline,
-                label: '削除',
-                color: AppColors.badgeRed,
-                hold: _deleteHold,
-                onTap: _delete),
+                  onTap: () => _edit(a))
+            else
+              SwipeAction(
+                  icon: Icons.delete_outline,
+                  label: '削除',
+                  color: AppColors.badgeRed,
+                  hold: _deleteHold,
+                  onTap: _delete),
           ],
           child: card,
         );

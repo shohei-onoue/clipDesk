@@ -153,8 +153,8 @@ class RequestRepository {
 
   /// スタッフ情報の削除：権限（roles）と登録情報（users）を消す。責任者だけ（ルールでも拒否）。
   /// 同じメールアドレスの招待が残っていれば、それも消す。
+  /// 自分自身には使わない（ルールで、自分の users は消せない）。
   Future<void> deleteStaff(String uid, {String email = ''}) async {
-    // 権限（roles）は最後に消す。自分自身を消す場合、先に消すと以降の削除が権限エラーになる。
     if (email.trim().isNotEmpty) await cancelInvite(email);
     await _db.collection('users').doc(uid).delete();
     await _db.collection('roles').doc(uid).delete();

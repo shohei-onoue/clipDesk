@@ -87,6 +87,12 @@ class PartColors {
   /// ログイン画面の「ログイン」ボタンの文字。
   static Color get loginButtonText => _vivid ? _black : Colors.white;
 
+  /// ログイン画面の入力欄（白い面）の、入力した文字（全組み合わせ共通の固定色）。
+  static const Color loginFieldText = Color(0xFF000000);
+
+  /// ログイン画面の入力欄のヒント文字（全組み合わせ共通の固定色）。
+  static const Color loginFieldHint = Color(0xFF222222);
+
   /// 招待の「再送」ボタンの塗りと文字。
   static Color get resendFill =>
       AppColors.isLight ? AppColors.blue : AppColors.amber;
