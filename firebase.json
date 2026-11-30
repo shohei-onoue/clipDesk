@@ -15,7 +15,7 @@
     ],
     "headers": [
       {
-        "source": "/assets/**",
+        "source": "/assets/**/*.@(otf|ttf|json|bin|frag|svg|png|jpg|jpeg)",
         "headers": [
           {
             "key": "Cache-Control",
