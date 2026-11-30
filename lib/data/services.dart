@@ -16,6 +16,15 @@ class Services {
   static String? get uid =>
       uidOverride ?? FirebaseAuth.instance.currentUser?.uid;
 
+  /// ログインしているか（端末に残っているログインを含む）。認証の準備ができていないときは false。
+  static bool get isSignedIn {
+    try {
+      return uid != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// テスト用：認証の表示名の変更を差し替える。
   static Future<void> Function(String name)? displayNameOverride;
 

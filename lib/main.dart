@@ -17,6 +17,7 @@ import 'screens/register_screen.dart';
 import 'screens/staff_admin_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/settings_screen.dart';
+import 'widgets/require_login.dart';
 
 /// Web でも、VoiceOver・TalkBack・ブラウザの読み上げ機能が画面の文字を読めるよう、
 /// アクセシビリティ情報（セマンティクス）をオンにする。
@@ -56,7 +57,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // 設定は端末から一瞬で読める。最初の画面から配色・文字の大きさを合わせるため、先に読む。
   await AppSettings.instance.load();
-  // 保存済みの認証情報ではホームへ進まず、毎回ボタン操作で認証する。
+  // 起動したら、必ずオープニングを出す。ログイン状態が残っていれば、タップでホームへ進む。
   // ただしデバッグ実行（ポート 5001／5002）だけは、テスト用アカウントで自動ログインする。
   await Boot.run();
   runApp(const ClipDeskApp());
@@ -72,7 +73,7 @@ class ClipDeskApp extends StatefulWidget {
 }
 
 class _ClipDeskAppState extends State<ClipDeskApp> {
-  /// 招待リンクなら登録、デバッグの自動ログイン済みならメイン、それ以外はログイン画面から始める。
+  /// 招待リンクなら登録、デバッグの自動ログイン済みならメイン、それ以外はオープニングから始める。
   final String _initialRoute = Boot.takeInitialRoute() ?? '/';
 
   @override
@@ -103,19 +104,22 @@ class _ClipDeskAppState extends State<ClipDeskApp> {
 
   @override
   Widget build(BuildContext context) {
+    // ログインが必要な画面。ログインしていなければ、オープニングへ戻す。
+    WidgetBuilder signedIn(Widget Function() screen) =>
+        (_) => RequireLogin(child: screen());
     final routes = <String, WidgetBuilder>{
       // ログイン画面の入力欄は、アプリの文字サイズ設定にかかわらず標準で表示する。
       '/': (_) => MediaQuery.withNoTextScaling(child: const LoginScreen()),
       '/register': (_) => const RegisterScreen(),
-      '/staff': (_) => const StaffAdminScreen(),
-      '/staff/invite': (_) => const StaffInviteScreen(),
-      '/menu': (_) => const MenuScreen(),
-      '/home': (_) => const RequesterHomeScreen(),
-      '/chat': (_) => const ChatScreen(),
-      '/brief': (_) => const BriefConfirmScreen(),
-      '/notifications': (_) => const NotificationsScreen(),
-      '/library': (_) => const DeliveryLibraryScreen(),
-      '/settings': (_) => const SettingsScreen(),
+      '/staff': signedIn(() => const StaffAdminScreen()),
+      '/staff/invite': signedIn(() => const StaffInviteScreen()),
+      '/menu': signedIn(() => const MenuScreen()),
+      '/home': signedIn(() => const RequesterHomeScreen()),
+      '/chat': signedIn(() => const ChatScreen()),
+      '/brief': signedIn(() => const BriefConfirmScreen()),
+      '/notifications': signedIn(() => const NotificationsScreen()),
+      '/library': signedIn(() => const DeliveryLibraryScreen()),
+      '/settings': signedIn(() => const SettingsScreen()),
     };
     return MaterialApp(
       title: 'Clip Desk',
@@ -135,31 +139,24 @@ class _ClipDeskAppState extends State<ClipDeskApp> {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      // 招待メールのリンクから開いたときは、登録フォームから始める。
-      // 最初はいつもログイン画面（オープニング動画）。読み込みが終わったら、
-      // 招待リンクなら登録フォームへ、デバッグの自動ログイン済みならメイン画面へ進む。
       initialRoute: _initialRoute,
       navigatorObservers: [_semanticsSwitch],
       routes: routes,
-      // 最初の画面は1枚だけにする。標準では「/menu」から始めると、下にログイン画面（/）が
-      // 積まれ、戻る操作が重なるとログイン画面（＝ログアウトしたように見える）へ戻ってしまう。
-      onGenerateInitialRoutes: (name) {
-        // 依頼詳細（/request）は引数がないと開けないので、再読み込みしたときは起動先へ進む。
-        // デバッグの自動ログイン済みならメイン画面、それ以外はログイン画面になる。
-        final target = routes.containsKey(name) ? name : _initialRoute;
-        return [
-          MaterialPageRoute<void>(
-            settings: RouteSettings(name: target),
-            builder: routes[target]!,
-          ),
-        ];
-      },
+      // 開いたアドレス（#/menu など）にかかわらず、決めた最初の画面を1枚だけ出す。
+      // 通常はオープニング。招待メールのリンクは登録フォーム、デバッグの自動ログインはメイン。
+      onGenerateInitialRoutes: (_) => [
+        MaterialPageRoute<void>(
+          settings: RouteSettings(name: _initialRoute),
+          builder: routes[_initialRoute]!,
+        ),
+      ],
       onGenerateRoute: (settings) {
         if (settings.name == '/request' && settings.arguments is String) {
           return MaterialPageRoute<void>(
             settings: settings,
-            builder: (_) =>
-                RequestDetailScreen(requestId: settings.arguments as String),
+            builder: (_) => RequireLogin(
+                child: RequestDetailScreen(
+                    requestId: settings.arguments as String)),
           );
         }
         return null;

@@ -11,6 +11,7 @@ import '../core/app_colors.dart';
 import '../core/part_colors.dart';
 import '../core/app_text.dart';
 import '../core/responsive.dart';
+import '../data/services.dart';
 
 /// 00 ログイン（フォーム表示）
 class LoginScreen extends StatefulWidget {
@@ -34,6 +35,9 @@ class _LoginScreenState extends State<LoginScreen>
   /// キーボードの高さが違っても、フォームの位置が変わらないようにそろえる。
   double _keyboardMax = 0;
   bool _showForm = false;
+
+  /// ホームへの移動を始めたか（続けてタップしても、1回だけ移動する）。
+  bool _leaving = false;
   late final AnimationController _intro;
   final _time = ValueNotifier<double>(0);
   final _hide = ValueNotifier<double>(0);
@@ -78,8 +82,9 @@ class _LoginScreenState extends State<LoginScreen>
       if (mounted) setState(() {});
     } catch (error) {
       // ローカル動画が読めない場合もログインへ進める。
+      // ログイン済みのときは、勝手にホームへ移らず、タップされるまでオープニングを出す。
       debugPrint('Opening video: $error');
-      if (mounted) _openForm();
+      if (mounted && !Services.isSignedIn) _openForm();
     }
   }
 
@@ -124,7 +129,15 @@ class _LoginScreenState extends State<LoginScreen>
     }
   }
 
+  /// オープニングから先へ進む（SKIP・「ログインする」・画面のタップ）。
+  /// ログイン状態が残っていれば、入力せずにホームへ。なければログインフォームを開く。
   void _openForm() {
+    if (_leaving) return;
+    if (Services.isSignedIn) {
+      _leaving = true;
+      Navigator.of(context).pushReplacementNamed('/menu');
+      return;
+    }
     _intro.value = 1;
     _hide.value = 1;
     setState(() => _showForm = true);
