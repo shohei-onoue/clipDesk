@@ -26,7 +26,7 @@ import 'request_detail_screen.dart';
 
 /// ライブラリ（Figma 302:7489）：投稿済みの編集完了動画の一覧。
 /// 1本ずつカードにして縦に並べる。登録済みのスタッフは全員、全件を見られる。
-/// 右下の「＋」から、完成済みの動画を直接追加できる。
+/// 右下のアップロードボタンから、完成済みの動画を直接追加できる。
 /// カードを左にスライドすると削除ボタンが出る（依頼した本人は自分のカード、管理者は全カード）。
 /// カードの右上のダウンロードアイコンから、保存先を選んで動画を保存できる。
 class DeliveryLibraryScreen extends StatefulWidget {
@@ -125,7 +125,7 @@ class _DeliveryLibraryScreenState extends State<DeliveryLibraryScreen> {
                       _lastCount = approved.length;
                       return ListView.builder(
                         controller: _scroll,
-                        // 下は、「＋」ボタンが最後のカードに重ならない分をあける。
+                        // 下は、アップロードボタンが最後のカードに重ならない分をあける。
                         padding:
                             EdgeInsets.fromLTRB(r.x(14), r.x(16), r.x(14), 88),
                         itemCount: approved.length + 1,
@@ -168,7 +168,7 @@ class _DeliveryLibraryScreenState extends State<DeliveryLibraryScreen> {
                       backgroundColor: PartColors.toggleFill,
                       foregroundColor: AppColors.on(PartColors.toggleFill),
                       onPressed: () => _addVideo(uid),
-                      child: AppIcon(AppIcons.addCircle,
+                      child: AppIcon(AppIcons.upload,
                           size: 32, color: AppColors.on(PartColors.toggleFill)),
                     ),
                   ),

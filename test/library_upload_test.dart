@@ -22,7 +22,7 @@ class _FakeStorage extends StorageService {
 }
 
 void main() {
-  testWidgets('ライブラリの「＋」から動画を追加すると、カードに題名・日時・投稿者名が出る', (tester) async {
+  testWidgets('ライブラリのアップロードボタンから動画を追加すると、カードに題名・日時・投稿者名が出る', (tester) async {
     AppSettings.instance.resetForTest();
     final db = FakeFirebaseFirestore();
     Services.repo = RequestRepository(db: db, storage: _FakeStorage());
