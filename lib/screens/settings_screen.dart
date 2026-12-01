@@ -9,6 +9,8 @@ import '../core/app_text.dart';
 import '../core/night_theme.dart';
 import '../core/read_aloud.dart';
 import '../core/responsive.dart';
+import '../data/push_service.dart';
+import '../data/services.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/app_header.dart';
 import '../widgets/ruby_text.dart';
@@ -128,6 +130,12 @@ class SettingsScreen extends StatelessWidget {
                             ),
                           ]),
                     ),
+                    // この端末の通知（機能を使えるときだけ）。
+                    if (PushService.instance.availability !=
+                        PushAvailability.hidden) ...[
+                      SizedBox(height: r.x(16)),
+                      const _Section(top: 6, bottom: 6, child: _PushSetting()),
+                    ],
                   ],
                 ),
               ),
@@ -136,6 +144,96 @@ class SettingsScreen extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// この端末で通知を受け取るかのスイッチ。操作した時点で反映する（「設定を保存」は不要）。
+/// 受け取れない端末では、スイッチの代わりに理由と次の操作を出す。
+class _PushSetting extends StatefulWidget {
+  const _PushSetting();
+
+  @override
+  State<_PushSetting> createState() => _PushSettingState();
+}
+
+class _PushSettingState extends State<_PushSetting> {
+  bool _busy = false;
+  bool _failed = false;
+
+  /// この端末で通知をオフにしたか。読み込むまでは null。
+  bool? _off;
+
+  @override
+  void initState() {
+    super.initState();
+    final uid = Services.uid;
+    if (uid == null) return;
+    PushService.instance.isOff(uid).then((off) {
+      if (mounted) setState(() => _off = off);
+    });
+  }
+
+  Future<void> _change(bool on) async {
+    final uid = Services.uid;
+    if (uid == null || _busy) return;
+    final messenger = ScaffoldMessenger.of(context);
+    // 許可の確認は、スイッチを押した操作の中で始める（先に待つ処理を入れない）。
+    final enabling = on ? PushService.instance.enable(uid) : null;
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    PushResult? result;
+    if (enabling != null) {
+      result = await enabling;
+    } else {
+      await PushService.instance.disable(uid);
+    }
+    messenger.showSnackBar(
+        SnackBar(content: Text(result?.message ?? 'この端末の通知をオフにしました')));
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _failed = result == PushResult.failed;
+      _off = !on;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = context.r;
+    final push = PushService.instance;
+    final reason = switch (push.availability) {
+      PushAvailability.needsHomeScreen =>
+        'iPhoneでは、ホーム画面に追加すると受け取れます（iOS 16.4以降）。共有ボタンから「ホーム画面に追加」を選び、追加したアイコンから開いてください。',
+      PushAvailability.unsupported => 'この端末では、通知を受け取れません。',
+      PushAvailability.sessionOnly =>
+        '受け取るには、いちどログアウトして、「ログイン状態を維持する」にチェックしてログインしてください。',
+      PushAvailability.denied => '通知はオフです。受け取るには、端末の設定で許可してください。',
+      PushAvailability.hidden || PushAvailability.ready => null,
+    };
+    if (reason != null) {
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: r.x(8)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('この端末の通知', style: AppText.dark(r.x(18))),
+            SizedBox(height: r.x(8)),
+            Text(reason,
+                style: AppText.dark(r.x(14),
+                    weight: FontWeight.w400, height: 1.5)),
+          ],
+        ),
+      );
+    }
+    final on =
+        push.platform.permission == 'granted' && _off == false && !_failed;
+    return _SwitchRow(
+      label: 'この端末の通知',
+      value: on,
+      onChanged: _busy || _off == null ? null : _change,
     );
   }
 }
@@ -164,7 +262,10 @@ class _SaveBarState extends State<_SaveBar> {
     });
     // 保存している間に、ほかの画面へ移り始めていたら、そのままにする。
     if (ok && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      // 知らせは、移った先のホーム画面に出る。
+      final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pushNamedAndRemoveUntil('/menu', (_) => false);
+      messenger.showSnackBar(const SnackBar(content: Text('設定を保存しました')));
     }
   }
 
@@ -423,7 +524,9 @@ class _SwitchRow extends StatelessWidget {
       {required this.label, required this.value, required this.onChanged});
   final String label;
   final bool value;
-  final ValueChanged<bool> onChanged;
+
+  /// null のときは押せない。
+  final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) {

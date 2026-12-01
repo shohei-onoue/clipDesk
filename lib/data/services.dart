@@ -25,6 +25,13 @@ class Services {
     }
   }
 
+  /// テスト用：ログアウトを差し替える。
+  static Future<void> Function()? signOutOverride;
+
+  /// 認証（Firebase Authentication）からログアウトする。
+  static Future<void> signOut() =>
+      signOutOverride?.call() ?? FirebaseAuth.instance.signOut();
+
   /// テスト用：認証の表示名の変更を差し替える。
   static Future<void> Function(String name)? displayNameOverride;
 

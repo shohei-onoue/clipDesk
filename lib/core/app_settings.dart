@@ -170,6 +170,9 @@ class AppSettings extends ChangeNotifier {
 
   FirebaseFirestore get _db => dbOverride ?? FirebaseFirestore.instance;
 
+  /// 保存の完了を待つ長さ。
+  static const saveLimit = Duration(seconds: 10);
+
   /// 画面で変えたが、まだユーザーの設定として保存していない変更があるか。
   bool _unsaved = false;
   bool get unsaved => _unsaved;
@@ -296,10 +299,12 @@ class AppSettings extends ChangeNotifier {
     final uid = _uid;
     if (uid == null) return false;
     try {
+      // 通信できないと書き込みは終わらないので、時間で区切って失敗を知らせる。
       await _db
           .collection('users')
           .doc(uid)
-          .set({'settings': toMap()}, SetOptions(merge: true));
+          .set({'settings': toMap()}, SetOptions(merge: true))
+          .timeout(saveLimit);
       _unsaved = false;
       notifyListeners();
       return true;

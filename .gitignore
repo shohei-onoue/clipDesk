@@ -14,6 +14,9 @@ ios/Flutter/ephemeral/
 ios/Flutter/Generated.xcconfig
 ios/Flutter/flutter_export_environment.sh
 
+# Cloud Functions
+functions/node_modules/
+
 # Local settings and secrets
 .idea/
 .firebase/

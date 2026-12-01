@@ -10,6 +10,7 @@ import '../widgets/app_drawer.dart';
 import '../widgets/app_header.dart';
 import '../widgets/confirm_logout.dart';
 import '../widgets/notification_bell.dart';
+import '../widgets/push_notice.dart';
 import '../widgets/role_builder.dart';
 import '../widgets/update_notice.dart';
 import '../widgets/app_icon.dart';
@@ -122,6 +123,8 @@ class MenuScreen extends StatelessWidget {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  // スマホへの通知の案内（まだ許可を聞いていない端末だけ）。
+                                  const PushNotice(),
                                   for (var i = 0; i < cards.length; i++) ...[
                                     if (i > 0) SizedBox(height: r.y(40)),
                                     cards[i],

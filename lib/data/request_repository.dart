@@ -154,6 +154,17 @@ class RequestRepository {
     await _db.collection('roles').doc(uid).delete();
   }
 
+  // ---- プッシュ通知の宛先（端末ごと）----
+  /// この端末の宛先 [token] を [uid] のものとして保存する。ID は宛先そのもの。
+  Future<void> savePushToken(String uid, String token) =>
+      _db.collection('pushTokens').doc(token).set({
+        'uid': uid,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+  Future<void> deletePushToken(String token) =>
+      _db.collection('pushTokens').doc(token).delete();
+
   // ---- 招待（責任者がメールで招待 → 本人が登録フォームで登録）----
   // 招待は invites/{メールアドレス（小文字）} に権限を保存する。本人が登録すると、
   // その内容がそのまま本人の roles/{uid} になり、招待は消える。

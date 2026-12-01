@@ -5,6 +5,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/app_settings.dart';
 import 'core/boot.dart';
 import 'core/web_platform.dart';
+import 'data/push_open.dart';
+import 'data/push_service.dart';
 import 'screens/brief_confirm_screen.dart';
 import 'screens/chat_screen.dart';
 import 'screens/delivery_library_screen.dart';
@@ -60,6 +62,9 @@ Future<void> main() async {
   // 起動したら、必ずオープニングを出す。ログイン状態が残っていれば、タップでホームへ進む。
   // ただしデバッグ実行（ポート 5001／5002）だけは、テスト用アカウントで自動ログインする。
   await Boot.run();
+  // プッシュ通知をタップして開いたかを、最初の画面を決める前に調べる。
+  // 読めないときも、画面は出す。
+  await PushOpen.loadForStartup();
   runApp(const ClipDeskApp());
 }
 
@@ -72,19 +77,30 @@ class ClipDeskApp extends StatefulWidget {
   State<ClipDeskApp> createState() => _ClipDeskAppState();
 }
 
-class _ClipDeskAppState extends State<ClipDeskApp> {
+class _ClipDeskAppState extends State<ClipDeskApp> with WidgetsBindingObserver {
   /// 招待リンクなら登録、デバッグの自動ログイン済みならメイン、それ以外はオープニングから始める。
-  final String _initialRoute = Boot.takeInitialRoute() ?? '/';
+  /// 通知のタップで開き、宛先の人がログイン済みなら、オープニングを飛ばしてメイン（その上に依頼）。
+  final String _initialRoute =
+      Boot.takeInitialRoute() ?? (PushOpen.canOpen ? '/menu' : '/');
 
   @override
   void initState() {
     super.initState();
     AppSettings.instance.addListener(_onSettings);
+    WidgetsBinding.instance.addObserver(this);
+    PushService.instance.platform.listenOpened(PushOpen.receive);
+  }
+
+  /// 通知をタップしてアプリに戻ってきたときも、依頼の画面を開く。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) PushOpen.receive();
   }
 
   @override
   void dispose() {
     AppSettings.instance.removeListener(_onSettings);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -123,6 +139,7 @@ class _ClipDeskAppState extends State<ClipDeskApp> {
     };
     return MaterialApp(
       title: 'Clip Desk',
+      navigatorKey: PushOpen.navigatorKey,
       debugShowCheckedModeBanner: false,
       // ログイン以外の文字の大きさ。「小」は1倍、「中」は1.5倍、「大」は2倍。
       builder: (context, child) => MediaQuery(

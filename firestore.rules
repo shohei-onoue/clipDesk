@@ -292,6 +292,17 @@ service cloud.firestore {
       }
     }
 
+    // プッシュ通知の宛先（端末ごと）。ID は宛先そのもので、知っているのはその端末だけ。
+    // スタッフが、自分の名義でだけ登録できる（同じ端末で人が替わったときは上書きする）。
+    // 一覧や他人の分は読めない。送る処理（Cloud Functions）はルールの対象外。
+    match /pushTokens/{token} {
+      allow create, update: if isStaff()
+        && request.resource.data.keys().hasOnly(['uid', 'updatedAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
     // 通知。依頼の状態更新と同じ書き込み内（updatedAt == request.time）で、
     // 状態に対応する通知だけを、相手宛てに作成できる。既読管理は未確定のため持たない。
     match /notifications/{nid} {

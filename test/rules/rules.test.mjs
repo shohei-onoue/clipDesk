@@ -62,14 +62,14 @@ test('役割: 自分の役割は読めるが書き換えられない（昇格不
   await assertSucceeds(setDoc(doc(db(REQ), 'users', REQ), { email: 'a@b.c' }));
 });
 
-test('依頼作成: 依頼者のみ・新規依頼通知と同時', async () => {
+test('依頼作成: 承認済みスタッフが本人名義で・新規依頼通知と同時', async () => {
   await seed();
   const b = writeBatch(db(REQ));
   b.set(doc(db(REQ), 'requests', 'r1'), newReq());
   b.set(doc(db(REQ), 'notifications', 'r1_new'), note('newRequest', { audience: 'editors', recipientId: null, actorId: REQ }));
   await assertSucceeds(b.commit());
-  // 編集者は作成不可、役割なしも不可
-  await assertFails(setDoc(doc(db(ED), 'requests', 'r2'), newReq({ requesterId: ED })));
+  // 旧データの editor も依頼を作れる（区分は統一）。役割なしは不可
+  await assertSucceeds(setDoc(doc(db(ED), 'requests', 'r2'), newReq({ requesterId: ED })));
   await assertFails(setDoc(doc(db(NOROLE), 'requests', 'r3'), newReq({ requesterId: NOROLE })));
   // 他人名義・最初から編集中・添付なしは不可
   await assertFails(setDoc(doc(db(REQ), 'requests', 'r4'), newReq({ requesterId: OTHER })));
@@ -91,9 +91,9 @@ test('閲覧: 登録済みスタッフは全案件を閲覧できる。承認前
   await assertSucceeds(getDocs(query(collection(db(REQ), 'requests'), where('requesterId', '==', REQ))));
 });
 
-test('編集開始: 編集者のみ・自分を担当にする', async () => {
+test('編集開始: 承認済みスタッフのみ・自分を担当にする', async () => {
   await seed(newReq());
-  await assertFails(updateDoc(doc(db(REQ), 'requests', 'r1'), { status: 'editing', editorId: REQ, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db(NOROLE), 'requests', 'r1'), { status: 'editing', editorId: NOROLE, updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(doc(db(ED), 'requests', 'r1'), { status: 'editing', editorId: ED2, updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(doc(db(ED), 'requests', 'r1'), { status: 'editing', editorId: ED, title: 'x', updatedAt: serverTimestamp() }));
   // 編集担当の名前（編集を開始した編集者のログイン名）も一緒に保存できる。
@@ -206,9 +206,10 @@ test('提出: 提出記録と同時のみ・担当編集者のみ。承認前は
   await assertSucceeds(sub(db(ED), ED));
   // 承認前の投稿済は不可
   await assertFails(updateDoc(doc(db(ED), 'requests', 'r1'), { status: 'posted', updatedAt: serverTimestamp() }));
-  // 提出動画の閲覧: 依頼者・担当編集者のみ
+  // 提出動画の閲覧: 承認済みスタッフは全員。役割なしは不可
   await assertSucceeds(getDoc(doc(db(REQ), 'requests', 'r1', 'submissions', 'v1')));
-  await assertFails(getDoc(doc(db(OTHER), 'requests', 'r1', 'submissions', 'v1')));
+  await assertSucceeds(getDoc(doc(db(OTHER), 'requests', 'r1', 'submissions', 'v1')));
+  await assertFails(getDoc(doc(db(NOROLE), 'requests', 'r1', 'submissions', 'v1')));
 });
 
 test('修正指示・承認・投稿済', async () => {
@@ -242,7 +243,7 @@ test('修正指示: 承認前の依頼者のみ・修正記録と通知', async 
   await assertSucceeds(rv(db(REQ), REQ));
 });
 
-test('通知の閲覧: 宛先本人と編集者宛て一斉通知は編集者のみ', async () => {
+test('通知の閲覧: 個人宛ては本人のみ、一斉通知は承認済みスタッフのみ', async () => {
   await seed();
   await env.withSecurityRulesDisabled(async (c) => {
     await setDoc(doc(c.firestore(), 'notifications', 'a'), { recipientId: REQ, audience: 'user', requestId: 'r1' });
@@ -251,16 +252,19 @@ test('通知の閲覧: 宛先本人と編集者宛て一斉通知は編集者の
   await assertSucceeds(getDoc(doc(db(REQ), 'notifications', 'a')));
   await assertFails(getDoc(doc(db(OTHER), 'notifications', 'a')));
   await assertSucceeds(getDoc(doc(db(ED), 'notifications', 'b')));
-  await assertFails(getDoc(doc(db(REQ), 'notifications', 'b')));
+  await assertSucceeds(getDoc(doc(db(REQ), 'notifications', 'b')));
+  await assertFails(getDoc(doc(db(NOROLE), 'notifications', 'b')));
 });
 
-test('Storage: 添付は依頼者本人のみ書込、動画は担当編集者のみ書込、閲覧は関係者のみ', async () => {
+test('Storage: 添付は本人のフォルダだけ書込、動画は担当編集者のみ書込、閲覧は承認済みスタッフ', async () => {
   await seed(newReq({ editorId: ED, status: 'editing' }));
   const bytes = new Uint8Array([1, 2, 3]);
   const mp4 = { contentType: 'video/mp4' };
   await assertSucceeds(uploadBytes(ref(st(REQ), 'uploads/req/r1/video_0-a.mp4'), bytes, mp4));
   await assertFails(uploadBytes(ref(st(OTHER), 'uploads/req/r1/video_0-a.mp4'), bytes, mp4));
-  await assertFails(uploadBytes(ref(st(ED), 'uploads/ed/r1/x.mp4'), bytes, mp4)); // 編集者は添付不可
+  await assertSucceeds(uploadBytes(ref(st(ED), 'uploads/ed/r1/x.mp4'), bytes, mp4)); // 本人のフォルダ
+  await assertFails(uploadBytes(ref(st(ED), 'uploads/req/r1/x.mp4'), bytes, mp4)); // 他人のフォルダ
+  await assertFails(uploadBytes(ref(st(NOROLE), 'uploads/norole/r1/x.mp4'), bytes, mp4));
   await assertSucceeds(getBytes(ref(st(ED), 'uploads/req/r1/video_0-a.mp4')));
   await assertSucceeds(getBytes(ref(st(ED2), 'uploads/req/r1/video_0-a.mp4'))); // スタッフは全案件を閲覧可
   await assertFails(getBytes(ref(st(NOROLE), 'uploads/req/r1/video_0-a.mp4')));
@@ -436,3 +440,17 @@ test('管理者: 他人のライブラリの動画を、記録ごと削除でき
   await assertFails(deleteObject(ref(st(MGR), 'videos/r1/v1/a.mp4')));
 });
 
+test('通知の宛先: スタッフは自分の名義だけ登録でき、本人だけが消せる。読み取りは不可', async () => {
+  await seed();
+  const mine = (uid) => ({ uid, updatedAt: serverTimestamp() });
+  const token = (uid) => doc(db(uid), 'pushTokens', 'tok:1');
+  await assertFails(setDoc(token(NOROLE), mine(NOROLE))); // 未登録
+  await assertFails(setDoc(token(STAFF), mine(ED))); // 他人名義
+  await assertFails(setDoc(token(STAFF), { ...mine(STAFF), extra: 1 }));
+  await assertSucceeds(setDoc(token(STAFF), mine(STAFF)));
+  await assertFails(getDoc(token(STAFF)));
+  await assertFails(deleteDoc(token(ED))); // 他人は消せない
+  await assertSucceeds(setDoc(token(ED), mine(ED))); // 同じ端末で人が替わった
+  await assertFails(deleteDoc(token(STAFF)));
+  await assertSucceeds(deleteDoc(token(ED)));
+});

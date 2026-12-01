@@ -1,15 +1,40 @@
+import 'dart:async';
+
 import 'package:clipdesk/core/app_colors.dart';
 import 'package:clipdesk/core/app_settings.dart';
 import 'package:clipdesk/core/ruby_dictionary.dart';
 import 'package:clipdesk/screens/settings_screen.dart';
 import 'package:clipdesk/widgets/detail_widgets.dart';
 import 'package:clipdesk/widgets/ruby_text.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// 通信できないとき：書き込みが終わらないデータベース。
+class _HangingDb extends Fake implements FirebaseFirestore {
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) =>
+      _HangingCollection();
+}
+
+// ignore: subtype_of_sealed_class
+class _HangingCollection extends Fake
+    implements CollectionReference<Map<String, dynamic>> {
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? path]) => _HangingDoc();
+}
+
+// ignore: subtype_of_sealed_class
+class _HangingDoc extends Fake
+    implements DocumentReference<Map<String, dynamic>> {
+  @override
+  Future<void> set(Map<String, dynamic> data, [SetOptions? options]) =>
+      Completer<void>().future;
+}
 
 void main() {
   final settings = AppSettings.instance;
@@ -99,6 +124,25 @@ void main() {
       expect(t.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
       final saved = (await db.collection('users').doc('u1').get()).data()!;
       expect((saved['settings'] as Map)['palette'], 'ocean');
+      expect(
+          find.textContaining('設定を保存しました', findRichText: true), findsOneWidget);
+    });
+
+    testWidgets('通信できず保存が終わらないときは、待ちすぎずに知らせる', (t) async {
+      await settings.bindUser(null);
+      settings.dbOverride = FakeFirebaseFirestore();
+      await settings.bindUser('u1');
+      settings.dbOverride = _HangingDb();
+      await settings.setPalette(AppPalette.ocean);
+      await openSettings(t);
+      await t.tap(find.byType(FilledButton));
+      await t.pump();
+      await t.pump(AppSettings.saveLimit + const Duration(seconds: 1));
+      await t.pumpAndSettle();
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(
+          find.textContaining('保存できませんでした', findRichText: true), findsWidgets);
+      expect(settings.unsaved, isTrue);
     });
 
     testWidgets('保存できないときは、設定画面のまま知らせる', (t) async {
