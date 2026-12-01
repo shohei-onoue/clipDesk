@@ -294,7 +294,8 @@ class _PendingInvites extends StatelessWidget {
           await const InviteMailer().send(i.email);
           m.showSnackBar(const SnackBar(content: Text('再送しました')));
         } catch (e) {
-          m.showSnackBar(SnackBar(content: Text('送れませんでした：$e')));
+          debugPrint('招待メールを再送できませんでした: $e');
+          m.showSnackBar(SnackBar(content: Text(InviteMailer.errorMessage(e))));
         }
       },
     );

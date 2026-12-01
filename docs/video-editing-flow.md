@@ -577,6 +577,17 @@
 - タップすると、宛先の人がログイン済みならオープニングを飛ばして依頼の画面を開く（戻るとホーム）。「起動はオープニングから」の例外。未ログインなら、宛先の人がタップから10分以内にログインしたときに開く。ほかの人がログインした場合、10分を過ぎた場合、ログアウトした場合は開かない。取り消しの通知はホームを開くだけ。開いた通知は既読にする。
 - 保存：端末の宛先は `pushTokens/{宛先}`（`uid`・`updatedAt`）。`users` には書かない（別の関数が `users` の変更を監視しているため）。
 - 送信：`functions/`（codebase `clipdesk-push`）の `sendPushOnNotification` が、`notifications` の作成で送る。使えなくなった宛先は削除する。
-- 公開手順：① Firebase コンソールで作ったウェブ プッシュ証明書の公開鍵を `lib/core/push/push_config.dart` に設定する（空のあいだ、案内も設定の欄も出ない）。② `firebase deploy --only firestore:rules` ③ `(cd functions && npm ci && npm test)` のあと `firebase deploy --only functions:clipdesk-push`（このプロジェクトには、別の場所で管理している関数があるので、`--only functions` だけで実行しない）④ `sh scripts/deploy_web.sh`。
+- 公開手順：① Firebase コンソールで作ったウェブ プッシュ証明書の公開鍵を `lib/core/push/push_config.dart` に設定する（空のあいだ、案内も設定の欄も出ない）。② `firebase deploy --only firestore:rules` ③ `(cd functions && npm ci && npm test)` のあと `firebase deploy --only functions:clipdesk-push`（このプロジェクトには、別の場所で管理している関数があるので、`--only functions` だけで実行しない。招待メールの関数も一緒に公開されるので、先に「招待メールの文章」の②を済ませる）④ `sh scripts/deploy_web.sh`。
 - 未対応：アイコンの未読件数、通知の種類ごとのオン・オフ、Android・iOS のアプリ版の通知。
 - 確認（2026-11-30）：アプリのテスト、関数のテスト、ルールのテスト（25件）、Web版のビルド、ブラウザ側の処理（ヘッドレスChrome）、Service Worker（偽の環境）まで。実際の通知の送受信、閉じた状態からのタップ、「ログイン状態を維持する」オフの判定（実際のログイン）は、公開後に iPhone と Android の実機で確認する。
+
+### 招待メールの文章（2026-12-01）
+
+ユーザー指示。スタッフの招待メール（招待と再送）を、Clip Desk の文章で送る。**実装中：関数は未公開で、アプリは切り替え前（`InviteMailer.customMail = false`。標準のメールのまま）。**
+
+- 標準のメール（Firebase Authenticationのメールリンク）は本文を変えられないため、関数 `sendStaffInvite`（codebase `clipdesk-push`）がリンクを作り、Gmail で送る。登録フォームと招待の仕組みは変えない。
+- 送れるのは責任者だけ。宛先は招待（`invites/{メール}`）がある1件だけ。
+- 差出人名は「Clip Desk」、件名は「【Clip Desk】スタッフ登録のご案内」。文章は `functions/invite_mail.js` で直し、関数を公開し直す（アプリの公開は不要）。HTML表示のメールでは、リンクを「スタッフ登録を開く」と表示する。
+- 送れないときは「エラー：原因。次の操作」の形で知らせる。招待は残るので、「再送」でやり直せる。
+- 公開手順：① 招待専用の Gmail アカウントで2段階認証を有効にし、アプリパスワードを作る。② `firebase functions:secrets:set INVITE_MAIL_USER` と `firebase functions:secrets:set INVITE_MAIL_PASSWORD` を自分の端末で実行して入力する（値は資料・コード・チャットに残さない）。③ `(cd functions && npm ci && npm test)` のあと `firebase deploy --only functions:clipdesk-push:sendStaffInvite` ④ `lib/data/invite_mailer.dart` の `customMail` を `true` にして `sh scripts/deploy_web.sh` ⑤ 実際に招待して、届いた文章と、リンクからの登録を確認する。
+- 秘密の値を変えたときは、関数を公開し直す。同じ codebase のため、②の値がないと、プッシュ通知の関数を公開するときにも値の入力を求められる（非対話の実行では失敗する）。

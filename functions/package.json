@@ -1,13 +1,14 @@
 {
   "name": "clipdesk-push",
   "private": true,
-  "description": "Clip Desk のプッシュ通知を送る",
+  "description": "Clip Desk のプッシュ通知と招待メールを送る",
   "main": "index.js",
   "engines": { "node": "22" },
-  "scripts": { "test": "node --test push.test.js index.test.js" },
+  "scripts": { "test": "node --test push.test.js invite.test.js index.test.js" },
   "dependencies": {
     "@google-cloud/firestore": "^7.11.0",
     "firebase-admin": "^13.10.0",
-    "firebase-functions": "^6.6.0"
+    "firebase-functions": "^6.6.0",
+    "nodemailer": "~10.6.0"
   }
 }

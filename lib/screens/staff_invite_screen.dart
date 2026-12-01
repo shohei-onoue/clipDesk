@@ -48,7 +48,9 @@ class _StaffInviteScreenState extends State<StaffInviteScreen> {
       messenger.showSnackBar(SnackBar(content: Text('$email へ招待メールを送りました')));
       if (mounted) Navigator.of(context).maybePop();
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('送れませんでした：$e')));
+      debugPrint('招待メールを送れませんでした: $e');
+      messenger
+          .showSnackBar(SnackBar(content: Text(InviteMailer.errorMessage(e))));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
