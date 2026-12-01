@@ -3,13 +3,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
 /// 招待メール（登録フォームへのリンク）の送信。
-/// [customMail] が true なら、サーバー（functions/invite.js）が Clip Desk の文章で送る。
+/// [customMail] が true なら、サーバー（functions/invite.js）が functions/invite_mail.js の文章で送る。
 /// false のあいだは、Firebase Authentication の標準のメール（本文は変えられない）で送る。
 class InviteMailer {
   const InviteMailer();
 
   /// 関数 sendStaffInvite を公開してから true にする（公開前に true にすると送れない）。
-  static const customMail = false;
+  static const customMail = true;
 
   static const _baseUrl = 'https://clipdesk-app.web.app/';
 

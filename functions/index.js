@@ -1,5 +1,5 @@
 // sendPushOnNotification：通知の記録（notifications）が作られたら、相手の端末へプッシュ通知を送る。
-// sendStaffInvite：スタッフの招待メールを、Clip Desk の文章で送る。
+// sendStaffInvite：スタッフの招待メールを、invite_mail.js の文章で送る。
 // このフォルダは codebase「clipdesk-push」。プロジェクトにある他の関数には触れない。
 const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');

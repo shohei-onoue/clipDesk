@@ -40,13 +40,25 @@ function setup({ docs, link = async () => 'https://example.com/link', send } = {
 
 const rejectsWith = (promise, code) => assert.rejects(promise, (error) => error.code === code);
 
-test('責任者の依頼で、招待した人へ clipdesk の文章を送る', async () => {
+test('責任者の依頼で、招待した人へ指定の文章を送る', async () => {
   const { deps, sent, links } = setup();
   await sendInvite({ ...deps, uid: 'boss', data: { email: ' New@Example.com ' } });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, 'new@example.com');
   assert.equal(sent[0].subject, '【Clip Desk】スタッフ登録のご案内');
-  assert.match(sent[0].text, /https:\/\/example\.com\/link/);
+  assert.equal(sent[0].text, [
+    'こちらは動画編集指示アプリClipDeskです。',
+    'このメールアドレスでのログインのリクエストを受け付けました。',
+    '',
+    'new@example.comのアカウントでログインするには、こちらのリンクをクリックしてください。',
+    '',
+    'https://example.com/link',
+    '',
+    'このリンクをリクエストしていない場合は、このメールを無視してください。',
+    'よろしくお願いいたします。',
+    '',
+    'OLDROOKIE_DX部',
+  ].join('\n'));
   assert.deepEqual(links, [{
     email: 'new@example.com',
     settings: {
@@ -119,11 +131,11 @@ test('差出人名を付けて、アプリパスワードの空白を取り除�
       return { sendMail: async (mail) => { info = await transport.sendMail(mail); } };
     },
   });
-  await mailer.send({ to: 'new@example.com', ...buildInviteMail('https://example.com/?a=1&b=2') });
+  await mailer.send({ to: 'new@example.com', ...buildInviteMail('new@example.com', 'https://example.com/?a=1&b=2') });
   assert.equal(options.service, 'gmail');
   assert.deepEqual(options.auth, { user: 'sender@example.com', pass: 'abcdefghijklmnop' });
   const message = JSON.parse(info.message);
-  assert.deepEqual(message.from, { address: 'sender@example.com', name: 'Clip Desk' });
+  assert.deepEqual(message.from, { address: 'sender@example.com', name: 'OLDROOKIE_DX部' });
   assert.equal(message.to.length, 1);
   assert.match(message.text, /\?a=1&b=2/);
   assert.match(message.html, /href="https:\/\/example\.com\/\?a=1&amp;b=2"/);

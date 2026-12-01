@@ -583,11 +583,11 @@
 
 ### 招待メールの文章（2026-12-01）
 
-ユーザー指示。スタッフの招待メール（招待と再送）を、Clip Desk の文章で送る。**実装中：関数は未公開で、アプリは切り替え前（`InviteMailer.customMail = false`。標準のメールのまま）。**
+ユーザー指示。スタッフの招待メール（招待と再送）を、指定の文章で送る。**2026-12-01に送信用の値の登録、関数 `sendStaffInvite` の公開、アプリの切り替え（`InviteMailer.customMail = true`）、Web版の公開（番号202612011424）を実施。実際のメールの受信と、リンクからの登録は未確認。**
 
 - 標準のメール（Firebase Authenticationのメールリンク）は本文を変えられないため、関数 `sendStaffInvite`（codebase `clipdesk-push`）がリンクを作り、Gmail で送る。登録フォームと招待の仕組みは変えない。
 - 送れるのは責任者だけ。宛先は招待（`invites/{メール}`）がある1件だけ。
-- 差出人名は「Clip Desk」、件名は「【Clip Desk】スタッフ登録のご案内」。文章は `functions/invite_mail.js` で直し、関数を公開し直す（アプリの公開は不要）。HTML表示のメールでは、リンクを「スタッフ登録を開く」と表示する。
+- 差出人名は「OLDROOKIE_DX部」、件名は「【Clip Desk】スタッフ登録のご案内」。本文はユーザー指定（宛先のメールアドレスと登録リンクが入る。リンクはURLのまま表示する）。文章は `functions/invite_mail.js` で直し、関数を公開し直す（アプリの公開は不要）。
 - 送れないときは「エラー：原因。次の操作」の形で知らせる。招待は残るので、「再送」でやり直せる。
 - 公開手順：① 招待専用の Gmail アカウントで2段階認証を有効にし、アプリパスワードを作る。② `firebase functions:secrets:set INVITE_MAIL_USER` と `firebase functions:secrets:set INVITE_MAIL_PASSWORD` を自分の端末で実行して入力する（値は資料・コード・チャットに残さない）。③ `(cd functions && npm ci && npm test)` のあと `firebase deploy --only functions:clipdesk-push:sendStaffInvite` ④ `lib/data/invite_mailer.dart` の `customMail` を `true` にして `sh scripts/deploy_web.sh` ⑤ 実際に招待して、届いた文章と、リンクからの登録を確認する。
 - 秘密の値を変えたときは、関数を公開し直す。同じ codebase のため、②の値がないと、プッシュ通知の関数を公開するときにも値の入力を求められる（非対話の実行では失敗する）。

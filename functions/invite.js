@@ -50,7 +50,7 @@ async function sendInvite({ db, auth, mailer, uid, data, log = logger }) {
       url: `${APP_URL}?email=${encodeURIComponent(email)}`,
       handleCodeInApp: true,
     });
-    await mailer.send({ to: email, ...buildInviteMail(link) });
+    await mailer.send({ to: email, ...buildInviteMail(email, link) });
   } catch (error) {
     // エラーの文章には宛先やリンクが入ることがあるので、記録するのはコードだけ。
     log.error('招待メールを送れませんでした', {
