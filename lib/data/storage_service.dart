@@ -4,26 +4,36 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_storage/firebase_storage.dart';
 
+import 'upload_source.dart';
+
+export 'upload_source.dart' show uploadPickerWebOptions;
+
 /// 1ファイルの上限。容量制限はFigJamで未確定のため暫定値（storage.rulesと揃える）。
 const int kMaxFileBytes = 500 * 1024 * 1024;
 
 /// 選択したファイル（名前・サイズ・読み出し）。ピッカーの実装に依存させない。
 class UploadFile {
   UploadFile(
-      {required this.name, required this.size, required this.read, this.path});
+      {required this.name,
+      required this.size,
+      required this.read,
+      this.path,
+      this.uri});
 
   final String name;
 
   /// 端末上のファイルの場所（Webでは無し）。動画のプレビューに使う。
   final String? path;
+  final Uri? uri;
   final int size;
   final Future<Uint8List> Function() read;
 
   static Future<UploadFile> fromPicked(PlatformFile f) async => UploadFile(
         name: f.name,
-        size: await f.length() ?? f.lengthSync() ?? 0,
+        size: f.lengthSync() ?? await f.length() ?? 0,
         read: f.readAsBytes,
         path: kIsWeb ? null : f.path,
+        uri: f.uri,
       );
 }
 
@@ -45,9 +55,15 @@ class StorageService {
     if (file.size > kMaxFileBytes) {
       throw StateError('ファイルが大きすぎます（上限 ${kMaxFileBytes ~/ 1024 ~/ 1024}MB）');
     }
-    await _storage
-        .ref(path)
-        .putData(await file.read(), SettableMetadata(contentType: contentType));
+    final reference = _storage.ref(path);
+    final metadata = SettableMetadata(contentType: contentType);
+    final uri = file.uri;
+    if (uri?.scheme == (kIsWeb ? 'blob' : 'file')) {
+      await uploadFromUri(reference, uri!, metadata);
+    } else {
+      // 生成したサムネイルなど、ファイルを持たないデータ。
+      await reference.putData(await file.read(), metadata);
+    }
   }
 
   /// [path] のファイルを削除する。すでに無い場合も成功とみなし、消せなかったときだけ false。

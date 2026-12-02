@@ -12,7 +12,8 @@ import 'ruby_text.dart';
 /// 端末から完成した動画を1本選ぶ。選ばなければ null。テストで差し替える。
 @visibleForTesting
 Future<UploadFile?> Function() pickLibraryVideo = () async {
-  final f = await FilePicker.pickFile(type: FileType.video);
+  final f = await FilePicker.pickFile(
+      type: FileType.video, webOptions: uploadPickerWebOptions);
   return f == null ? null : UploadFile.fromPicked(f);
 };
 

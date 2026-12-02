@@ -20,17 +20,25 @@ String _mime(String name) {
 
 /// 動画の最初の1コマ（0.5秒付近）をJPEGにする。作れなかったときは null（動画の保存は止めない）。
 Future<Uint8List?> makeVideoThumbnail(UploadFile f) async {
-  String? url;
+  String? createdUrl;
+  web.HTMLVideoElement? player;
   try {
-    final bytes = await f.read();
-    final blob =
-        web.Blob([bytes.toJS].toJS, web.BlobPropertyBag(type: _mime(f.name)));
-    url = web.URL.createObjectURL(blob);
+    final uri = f.uri;
+    final String url;
+    if (uri != null && uri.scheme == 'blob') {
+      url = uri.toString();
+    } else {
+      final bytes = await f.read();
+      final blob =
+          web.Blob([bytes.toJS].toJS, web.BlobPropertyBag(type: _mime(f.name)));
+      url = createdUrl = web.URL.createObjectURL(blob);
+    }
     final video = web.document.createElement('video') as web.HTMLVideoElement
       ..muted = true
       ..preload = 'auto'
       ..setAttribute('playsinline', '')
       ..src = url;
+    player = video;
 
     Future<void> once(String event) {
       final c = Completer<void>();
@@ -40,7 +48,10 @@ Future<Uint8List?> makeVideoThumbnail(UploadFile f) async {
 
       video.addEventListener(event, done.toJS);
       video.addEventListener(
-          'error', ((web.Event _) => c.completeError('video error')).toJS);
+          'error',
+          ((web.Event _) {
+            if (!c.isCompleted) c.completeError('video error');
+          }).toJS);
       return c.future;
     }
 
@@ -58,10 +69,11 @@ Future<Uint8List?> makeVideoThumbnail(UploadFile f) async {
     final canvas = web.document.createElement('canvas') as web.HTMLCanvasElement
       ..width = (w * scale).round()
       ..height = (h * scale).round();
-    (canvas.getContext('2d') as web.CanvasRenderingContext2D)
-        .drawImage(video, 0, 0, canvas.width.toDouble(), canvas.height.toDouble());
+    (canvas.getContext('2d') as web.CanvasRenderingContext2D).drawImage(
+        video, 0, 0, canvas.width.toDouble(), canvas.height.toDouble());
     final out = Completer<web.Blob?>();
-    canvas.toBlob(((web.Blob? b) => out.complete(b)).toJS, 'image/jpeg', 0.75.toJS);
+    canvas.toBlob(
+        ((web.Blob? b) => out.complete(b)).toJS, 'image/jpeg', 0.75.toJS);
     final jpeg = await out.future.timeout(const Duration(seconds: 10));
     if (jpeg == null) return null;
     final buf = await jpeg.arrayBuffer().toDart;
@@ -69,6 +81,8 @@ Future<Uint8List?> makeVideoThumbnail(UploadFile f) async {
   } catch (_) {
     return null;
   } finally {
-    if (url != null) web.URL.revokeObjectURL(url);
+    player?.removeAttribute('src');
+    player?.load();
+    if (createdUrl != null) web.URL.revokeObjectURL(createdUrl);
   }
 }

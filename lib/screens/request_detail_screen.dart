@@ -211,10 +211,11 @@ class _BodyState extends State<_Body> {
     try {
       final List<PlatformFile> picked;
       if (single) {
-        final one = await FilePicker.pickFile();
+        final one =
+            await FilePicker.pickFile(webOptions: uploadPickerWebOptions);
         picked = [if (one != null) one];
       } else {
-        picked = await FilePicker.pickFiles();
+        picked = await FilePicker.pickFiles(webOptions: uploadPickerWebOptions);
       }
       final list = [for (final f in picked) await UploadFile.fromPicked(f)];
       final tooBig = list.where((f) => f.size > kMaxFileBytes);
@@ -239,7 +240,8 @@ class _BodyState extends State<_Body> {
 
   /// 多重操作を防ぎつつ実行し、失敗は画面に出す。
   /// 成功したら true を返す。
-  Future<bool> _run(Future<void> Function() action, {String? done}) async {
+  Future<bool> _run(Future<void> Function() action,
+      {String? done, VoidCallback? retry}) async {
     if (_busy) return false;
     setState(() => _busy = true);
     final messenger = ScaffoldMessenger.of(context);
@@ -248,7 +250,16 @@ class _BodyState extends State<_Body> {
       if (done != null) messenger.showSnackBar(SnackBar(content: Text(done)));
       return true;
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('失敗しました：$e')));
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(
+          content: Text(retry == null
+              ? '失敗しました：$e'
+              : '動画を提出できませんでした。通信を確認して再試行してください。'),
+          action: retry == null
+              ? null
+              : SnackBarAction(label: '再試行', onPressed: retry),
+        ));
+      }
       return false;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -533,13 +544,20 @@ class _BodyState extends State<_Body> {
   }
 
   Future<void> _pickAndSubmit() async {
-    final picked = await FilePicker.pickFile(type: FileType.video);
+    final picked = await FilePicker.pickFile(
+        type: FileType.video, webOptions: uploadPickerWebOptions);
     if (picked == null) return;
     final file = await UploadFile.fromPicked(picked);
+    if (mounted) await _submitPickedVideo(file);
+  }
+
+  Future<void> _submitPickedVideo(UploadFile file) async {
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
     await _run(
       () => Services.repo
           .submitVideo(requestId: q.id, uid: widget.uid, file: file),
       done: '動画を提出しました。依頼者へ確認を依頼しました',
+      retry: () => _submitPickedVideo(file),
     );
   }
 

@@ -15,6 +15,10 @@ String _mime(String name) {
 }
 
 Future<VideoPlayerController> localVideoController(UploadFile f) async {
+  final uri = f.uri;
+  if (uri != null && uri.scheme == 'blob') {
+    return VideoPlayerController.networkUrl(uri);
+  }
   final bytes = await f.read();
   final blob =
       web.Blob([bytes.toJS].toJS, web.BlobPropertyBag(type: _mime(f.name)));

@@ -646,6 +646,7 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() => _picking = true);
     try {
       final files = await FilePicker.pickFiles(
+          webOptions: uploadPickerWebOptions,
           type: video
               ? FileType.video
               : (image
