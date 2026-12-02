@@ -7,7 +7,8 @@ class Services {
   Services._();
 
   static RequestRepository? _repo;
-  static RequestRepository get repo => _repo ??= RequestRepository();
+  static RequestRepository get repo =>
+      _repo ??= RequestRepository(useRequestSummaries: true);
   static set repo(RequestRepository v) => _repo = v;
 
   /// テスト用：ログイン中のユーザーIDを差し替える（Firebase なしで画面を開くため）。

@@ -7,6 +7,7 @@ import '../core/responsive.dart';
 import '../data/services.dart';
 import '../domain/home_logic.dart';
 import '../domain/request_status.dart';
+import '../domain/staff_access.dart';
 import '../domain/video_request.dart';
 import '../widgets/app_bottom_bar.dart';
 import '../widgets/app_drawer.dart';
@@ -30,6 +31,7 @@ class RequesterHomeScreen extends StatefulWidget {
 
 class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
   DashboardTab _tab = DashboardTab.all;
+  final _accessStreams = <String, Stream<StaffAccess>>{};
 
   /// タブごとの問い合わせ。表示中のタブの案件だけをサーバーから取る（投稿済みは取らない）。
   /// 同じタブに戻ったとき、作り直さない。
@@ -54,86 +56,92 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
             Expanded(
               child: RoleBuilder(
                 dark: true,
-                builder: (context, uid, role) => Column(
-                  children: [
-                    // タブは、データを取っている間も消さない。
-                    TopTabs(
-                      items: [
-                        for (final t in DashboardTab.values) t.label,
-                      ],
-                      active: _tab.index,
-                      onSelect: (i) =>
-                          setState(() => _tab = DashboardTab.values[i]),
-                    ),
-                    Expanded(
-                      child: StreamBuilder<List<VideoRequest>>(
-                        // 登録スタッフは、権限に関わらず全案件のカードを見られる（投稿済みはライブラリ）。
-                        stream: _streamFor(_tab),
-                        builder: (context, snap) {
-                          if (snap.hasError) {
-                            return Center(
-                                child: Text(
-                                    'エラー：読み込みに失敗しました。通信を確認して、もう一度開いてください',
-                                    textAlign: TextAlign.center,
-                                    style: AppText.dark(14,
-                                        weight: FontWeight.w400)));
-                          }
-                          if (!snap.hasData) {
-                            return Center(
-                                child: CircularProgressIndicator(
-                                    color: AppColors.white));
-                          }
-                          final list = sortForHome(
-                              applyDashboardTab(snap.data!, _tab), role);
-                          // カードがないときは、メッセージを出さず空のまま。
-                          return list.isEmpty
-                              ? const SizedBox.shrink()
-                              : Align(
-                                  alignment: Alignment.topCenter,
-                                  child: ConstrainedBox(
-                                    constraints:
-                                        BoxConstraints(maxWidth: r.x(393)),
-                                    child: GridView.builder(
-                                      padding: EdgeInsets.fromLTRB(
-                                          r.x(14), r.x(16), r.x(14), r.x(16)),
-                                      // 文字が大きいときは、カードの文字が入るよう高さを広げる。
-                                      // 「中」「大」は幅が足りないので、1列の全幅にする（A案）。
-                                      gridDelegate:
-                                          SliverGridDelegateWithFixedCrossAxisCount(
-                                        crossAxisCount: r.large ? 1 : 2,
-                                        crossAxisSpacing: r.x(17),
-                                        mainAxisSpacing: r.x(29),
-                                        // ふりがなのときは、行が高くなる分も広げる。
-                                        mainAxisExtent: r.x(330) +
-                                            r.x(140) * (r.textScale - 1) +
-                                            (r.ruby
-                                                ? r.x(45) * r.textScale
-                                                : 0),
-                                      ),
-                                      itemCount: list.length,
-                                      itemBuilder: (context, i) {
-                                        final q = list[i];
-                                        // 依頼主と編集担当が決まった依頼は、本人たちだけが開ける。
-                                        // それ以外の人には、暗くして開けないようにする（「新規依頼」を除く）。
-                                        final locked = isRequestLockedFor(
-                                            q, Services.uid, DateTime.now());
-                                        return ProgressCard(
-                                          request: q,
-                                          viewerId: Services.uid,
-                                          locked: locked,
-                                          onTap: locked
-                                              ? null
-                                              : () =>
-                                                  openRequest(context, q.id),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                );
-                        },
+                builder: (context, uid, role) => StreamBuilder<StaffAccess>(
+                  stream: _accessStreams.putIfAbsent(
+                      uid, () => Services.repo.watchAccess(uid)),
+                  builder: (context, access) => Column(
+                    children: [
+                      // タブは、データを取っている間も消さない。
+                      TopTabs(
+                        items: [
+                          for (final t in DashboardTab.values) t.label,
+                        ],
+                        active: _tab.index,
+                        onSelect: (i) =>
+                            setState(() => _tab = DashboardTab.values[i]),
                       ),
-                    ),
-                  ],
+                      Expanded(
+                        child: StreamBuilder<List<VideoRequest>>(
+                          // 登録スタッフは、権限に関わらず全案件のカードを見られる（投稿済みはライブラリ）。
+                          stream: _streamFor(_tab),
+                          builder: (context, snap) {
+                            if (snap.hasError) {
+                              return Center(
+                                  child: Text(
+                                      'エラー：読み込みに失敗しました。通信を確認して、もう一度開いてください',
+                                      textAlign: TextAlign.center,
+                                      style: AppText.dark(14,
+                                          weight: FontWeight.w400)));
+                            }
+                            if (!snap.hasData) {
+                              return Center(
+                                  child: CircularProgressIndicator(
+                                      color: AppColors.white));
+                            }
+                            final list = sortForHome(
+                                applyDashboardTab(snap.data!, _tab), role);
+                            // カードがないときは、メッセージを出さず空のまま。
+                            return list.isEmpty
+                                ? const SizedBox.shrink()
+                                : Align(
+                                    alignment: Alignment.topCenter,
+                                    child: ConstrainedBox(
+                                      constraints:
+                                          BoxConstraints(maxWidth: r.x(393)),
+                                      child: GridView.builder(
+                                        padding: EdgeInsets.fromLTRB(
+                                            r.x(14), r.x(16), r.x(14), r.x(16)),
+                                        // 文字が大きいときは、カードの文字が入るよう高さを広げる。
+                                        // 「中」「大」は幅が足りないので、1列の全幅にする（A案）。
+                                        gridDelegate:
+                                            SliverGridDelegateWithFixedCrossAxisCount(
+                                          crossAxisCount: r.large ? 1 : 2,
+                                          crossAxisSpacing: r.x(17),
+                                          mainAxisSpacing: r.x(29),
+                                          // ふりがなのときは、行が高くなる分も広げる。
+                                          mainAxisExtent: r.x(330) +
+                                              r.x(140) * (r.textScale - 1) +
+                                              (r.ruby
+                                                  ? r.x(45) * r.textScale
+                                                  : 0),
+                                        ),
+                                        itemCount: list.length,
+                                        itemBuilder: (context, i) {
+                                          final q = list[i];
+                                          // 依頼主と編集担当が決まった依頼は、本人たちだけが開ける。
+                                          // それ以外の人には、暗くして開けないようにする（「新規依頼」を除く）。
+                                          final locked = !canOpenRequestDetails(
+                                              q, uid,
+                                              manager: access.data?.manager ??
+                                                  false);
+                                          return ProgressCard(
+                                            request: q,
+                                            viewerId: Services.uid,
+                                            locked: locked,
+                                            onTap: locked
+                                                ? null
+                                                : () =>
+                                                    openRequest(context, q.id),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -156,7 +164,7 @@ class ProgressCard extends StatelessWidget {
 
   final VideoRequest request;
 
-  /// true なら黒の透過率50%をかぶせ、開けないものとして扱う（`isRequestLockedFor`）。
+  /// true なら黒の透過率50%をかぶせ、開けないものとして扱う（`canOpenRequestDetails`）。
   final bool locked;
   final VoidCallback? onTap;
 
@@ -287,7 +295,6 @@ class ProgressCard extends StatelessWidget {
                         SizedBox(height: r.x(2)),
                         info(b.videoType),
                         info(b.platform),
-                        info(b.purpose),
                         const Spacer(),
                         Text('進捗状況', style: AppText.noto(r.x(12), height: 1.3)),
                         SizedBox(height: r.x(4)),

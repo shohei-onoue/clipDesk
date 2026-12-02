@@ -69,12 +69,20 @@ class Invite {
 }
 
 class RequestRepository {
-  RequestRepository({FirebaseFirestore? db, StorageService? storage})
-      : _db = db ?? FirebaseFirestore.instance,
-        _storage = storage ?? StorageService();
+  RequestRepository({
+    FirebaseFirestore? db,
+    StorageService? storage,
+    bool useRequestSummaries = false,
+  })  : _db = db ?? FirebaseFirestore.instance,
+        _storage = storage ?? StorageService(),
+        _useRequestSummaries = useRequestSummaries;
 
   final FirebaseFirestore _db;
   final StorageService _storage;
+  final bool _useRequestSummaries;
+
+  CollectionReference<Map<String, dynamic>> get _dashboardRequests =>
+      _useRequestSummaries ? _db.collection('requestSummaries') : _requests;
 
   CollectionReference<Map<String, dynamic>> get _requests =>
       _db.collection('requests');
@@ -231,7 +239,7 @@ class RequestRepository {
               if (s != RequestStatus.posted) s.name
           ];
     if (names.isEmpty) return Stream.value(const <VideoRequest>[]);
-    return _requests
+    return _dashboardRequests
         .where('status', whereIn: names)
         .snapshots()
         .map((q) => _toRequests(q.docs));
@@ -395,8 +403,8 @@ class RequestRepository {
 
       // 履歴が多ければ、過去の案件を何回にも分けて読む代わりに進行中だけを購読する。
       final query = requestIds.length <= 30
-          ? _requests.where(FieldPath.documentId, whereIn: requestIds)
-          : _requests.where('status', whereIn: _activeStatusNames);
+          ? _dashboardRequests.where(FieldPath.documentId, whereIn: requestIds)
+          : _dashboardRequests.where('status', whereIn: _activeStatusNames);
       final scoped = role == UserRole.requester && requestIds.length > 30
           ? query.where('requesterId', isEqualTo: uid)
           : query;

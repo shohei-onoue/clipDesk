@@ -5,11 +5,12 @@ const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
-const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onDocumentCreated, onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { onCall } = require('firebase-functions/v2/https');
 const { defineSecret } = require('firebase-functions/params');
 const { logger } = require('firebase-functions');
 
+const { syncRequestSummary } = require('./request_summary');
 const { deliver } = require('./push');
 const { sendInvite, createMailer } = require('./invite');
 
@@ -52,4 +53,9 @@ exports.sendStaffInvite = onCall(
     });
     return { sent: true };
   },
+);
+
+exports.syncRequestSummary = onDocumentWritten(
+  { document: 'requests/{requestId}', region: 'asia-northeast1', retry: true },
+  (event) => syncRequestSummary(getFirestore(), event.params.requestId),
 );

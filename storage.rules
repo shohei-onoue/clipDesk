@@ -17,6 +17,20 @@ service firebase.storage {
     function reqExists(requestId) {
       return firestore.exists(/databases/(default)/documents/requests/$(requestId));
     }
+    function isManager() {
+      return isStaff()
+        && firestore.get(/databases/(default)/documents/roles/$(request.auth.uid)).data.get('manager', false) == true;
+    }
+    function canReadMaterial(r) {
+      return isStaff() && (
+        r.requesterId == request.auth.uid
+        || r.editorId == request.auth.uid
+        || isManager()
+        || (r.status == 'pending' && r.editorId == null)
+        || (r.status == 'needsInfo' && r.editorId == null
+          && request.auth.uid in r.get('inquirerIds', []))
+      );
+    }
     // 管理者は、投稿済み（ライブラリ）の依頼の動画を削除できる。
     function managerDeletes(requestId) {
       return signedIn()
@@ -46,7 +60,8 @@ service firebase.storage {
           || req(requestId).status == 'pending');
       allow read: if signedIn() && (
         request.auth.uid == uid
-        || (isStaff() && reqExists(requestId) && req(requestId).requesterId == uid));
+        || (reqExists(requestId) && req(requestId).requesterId == uid
+          && canReadMaterial(req(requestId))));
     }
 
     // ライブラリに直接追加する完成動画（と静止画）。追加した本人のフォルダにだけ書ける。
@@ -80,7 +95,13 @@ service firebase.storage {
           // 投稿済み（ライブラリ）の依頼を削除するときは、承認された版も消せる。
           || req(requestId).status == 'posted');
       allow read: if signedIn() && reqExists(requestId) && (
-        req(requestId).requesterId == request.auth.uid || isStaff());
+        isStaff() && (
+          req(requestId).requesterId == request.auth.uid
+          || req(requestId).editorId == request.auth.uid
+          || isManager()
+          || (req(requestId).status == 'posted'
+            && version == 'v' + string(req(requestId).approvedVersion))
+        ));
     }
   }
 }

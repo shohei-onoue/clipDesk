@@ -106,6 +106,17 @@ bool isRequestLockedFor(VideoRequest r, String? uid, DateTime now) {
   return true;
 }
 
+/// 概要から、サーバーが詳細の閲覧を許可するか判定する。
+bool canOpenRequestDetails(VideoRequest request, String uid,
+        {required bool manager}) =>
+    manager ||
+    request.requesterId == uid ||
+    request.editorId == uid ||
+    (request.editorId == null &&
+        (request.status == RequestStatus.pending ||
+            (request.status == RequestStatus.needsInfo &&
+                request.inquirerIds.contains(uid))));
+
 /// ダッシュボードのタブ。どの進捗の依頼かで分ける（暫定の対応。FigJamで未確定）。
 /// 依頼＝受付待ち・要確認、編集＝編集中・修正、確認＝初稿確認。投稿済はライブラリで見る。
 enum DashboardTab {

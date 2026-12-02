@@ -9,7 +9,6 @@ import '../core/responsive.dart';
 import '../data/services.dart';
 import '../data/storage_service.dart';
 import '../domain/brief.dart';
-import '../domain/home_logic.dart';
 import '../domain/request_status.dart';
 import '../domain/staff_access.dart';
 import '../domain/video_request.dart';
@@ -91,12 +90,6 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     }
     final request = snap.data;
     if (request == null) return const _Notice('この案件は見つかりません');
-    if (isRequestLockedFor(request, uid, DateTime.now())) {
-      return _Notice(request.status == RequestStatus.needsInfo
-          ? '問合せ中の依頼は、依頼者のみ閲覧できます'
-          : 'この依頼は、依頼者と担当の編集者のみ閲覧できます');
-    }
-
     if (_accessUid != uid) {
       _accessUid = uid;
       _access = Services.repo.watchAccess(uid);
@@ -252,9 +245,8 @@ class _BodyState extends State<_Body> {
     } catch (e) {
       if (mounted) {
         messenger.showSnackBar(SnackBar(
-          content: Text(retry == null
-              ? '失敗しました：$e'
-              : '動画を提出できませんでした。通信を確認して再試行してください。'),
+          content: Text(
+              retry == null ? '失敗しました：$e' : '動画を提出できませんでした。通信を確認して再試行してください。'),
           action: retry == null
               ? null
               : SnackBarAction(label: '再試行', onPressed: retry),

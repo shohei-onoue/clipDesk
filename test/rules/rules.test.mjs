@@ -80,18 +80,27 @@ test('依頼作成: 承認済みスタッフが本人名義で・新規依頼通
   await assertFails(setDoc(doc(db(REQ), 'requests', 'r6'), newReq({ attachments: [] })));
 });
 
-test('閲覧: 登録済みスタッフは全案件を閲覧できる。承認前（役割なし）は不可', async () => {
+test('閲覧: 全員に概要を共有し、進行中の詳細は関係者と管理者に限る', async () => {
   await seed(newReq());
-  await assertSucceeds(getDoc(doc(db(REQ), 'requests', 'r1')));
   await assertSucceeds(getDoc(doc(db(ED), 'requests', 'r1')));
-  await assertSucceeds(getDoc(doc(db(OTHER), 'requests', 'r1'))); // 別の依頼者も閲覧可
   await assertFails(getDoc(doc(db(NOROLE), 'requests', 'r1')));
   await seed(newReq({ editorId: ED, status: 'editing' }));
-  await assertSucceeds(getDoc(doc(db(ED), 'requests', 'r1')));
-  await assertSucceeds(getDoc(doc(db(ED2), 'requests', 'r1'))); // 担当外の編集者も閲覧可
-  await assertSucceeds(getDocs(collection(db(OTHER), 'requests')));
-  await assertFails(getDocs(collection(db(NOROLE), 'requests')));
-  await assertSucceeds(getDocs(query(collection(db(REQ), 'requests'), where('requesterId', '==', REQ))));
+  for (const uid of [REQ, ED, MGR]) {
+    await assertSucceeds(getDoc(doc(db(uid), 'requests', 'r1')));
+  }
+  await assertFails(getDoc(doc(db(ED2), 'requests', 'r1')));
+  await assertFails(getDocs(collection(db(OTHER), 'requests')));
+  await env.withSecurityRulesDisabled(async (c) => {
+    await setDoc(doc(c.firestore(), 'requestSummaries', 'r1'), { status: 'editing' });
+  });
+  await assertSucceeds(getDocs(collection(db(OTHER), 'requestSummaries')));
+  await assertFails(getDocs(collection(db(NOROLE), 'requestSummaries')));
+  await assertFails(setDoc(doc(db(MGR), 'requestSummaries', 'r1'), { status: 'posted' }));
+  await seed(newReq({ status: 'needsInfo', inquirerIds: [ED2] }));
+  await assertSucceeds(getDoc(doc(db(ED2), 'requests', 'r1')));
+  await assertFails(getDoc(doc(db(ED), 'requests', 'r1')));
+  await seed(newReq({ status: 'posted', editorId: ED }));
+  await assertSucceeds(getDocs(query(collection(db(OTHER), 'requests'), where('status', '==', 'posted'))));
 });
 
 test('編集開始: 承認済みスタッフのみ・自分を担当にする', async () => {
@@ -209,9 +218,9 @@ test('提出: 提出記録と同時のみ・担当編集者のみ。承認前は
   await assertSucceeds(sub(db(ED), ED));
   // 承認前の投稿済は不可
   await assertFails(updateDoc(doc(db(ED), 'requests', 'r1'), { status: 'posted', updatedAt: serverTimestamp() }));
-  // 提出動画の閲覧: 承認済みスタッフは全員。役割なしは不可
+  // 投稿前の提出記録は関係者と管理者のみ。
   await assertSucceeds(getDoc(doc(db(REQ), 'requests', 'r1', 'submissions', 'v1')));
-  await assertSucceeds(getDoc(doc(db(OTHER), 'requests', 'r1', 'submissions', 'v1')));
+  await assertFails(getDoc(doc(db(OTHER), 'requests', 'r1', 'submissions', 'v1')));
   await assertFails(getDoc(doc(db(NOROLE), 'requests', 'r1', 'submissions', 'v1')));
 });
 
@@ -269,12 +278,17 @@ test('Storage: 添付は本人のフォルダだけ書込、動画は担当編�
   await assertFails(uploadBytes(ref(st(ED), 'uploads/req/r1/x.mp4'), bytes, mp4)); // 他人のフォルダ
   await assertFails(uploadBytes(ref(st(NOROLE), 'uploads/norole/r1/x.mp4'), bytes, mp4));
   await assertSucceeds(getBytes(ref(st(ED), 'uploads/req/r1/video_0-a.mp4')));
-  await assertSucceeds(getBytes(ref(st(ED2), 'uploads/req/r1/video_0-a.mp4'))); // スタッフは全案件を閲覧可
+  await assertFails(getBytes(ref(st(ED2), 'uploads/req/r1/video_0-a.mp4')));
+  await assertSucceeds(getBytes(ref(st(MGR), 'uploads/req/r1/video_0-a.mp4')));
   await assertFails(getBytes(ref(st(NOROLE), 'uploads/req/r1/video_0-a.mp4')));
   await assertSucceeds(uploadBytes(ref(st(ED), 'videos/r1/v1/v.mp4'), bytes, mp4));
   await assertFails(uploadBytes(ref(st(ED2), 'videos/r1/v1/v.mp4'), bytes, mp4));
   await assertFails(uploadBytes(ref(st(REQ), 'videos/r1/v1/v.mp4'), bytes, mp4));
   await assertSucceeds(getBytes(ref(st(REQ), 'videos/r1/v1/v.mp4')));
+  await assertFails(getBytes(ref(st(ED2), 'videos/r1/v1/v.mp4')));
+  await assertSucceeds(getBytes(ref(st(MGR), 'videos/r1/v1/v.mp4')));
+  await seed(newReq({ editorId: ED, status: 'posted', approvedVersion: 1 }));
+  await assertSucceeds(getBytes(ref(st(ED2), 'videos/r1/v1/v.mp4')));
   await assertFails(getBytes(ref(st(NOROLE), 'videos/r1/v1/v.mp4')));
 });
 

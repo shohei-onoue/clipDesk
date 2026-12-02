@@ -67,13 +67,27 @@ service cloud.firestore {
     }
 
     function canRead(req) {
-      // 登録済みスタッフは全案件を閲覧できる（承認前のアカウントは不可）。
-      return signedIn() && (req.requesterId == request.auth.uid || isStaff());
+      return isStaff() && (
+        req.status == 'posted'
+        || req.requesterId == request.auth.uid
+        || req.editorId == request.auth.uid
+        || isManager()
+        || (req.status == 'pending' && req.editorId == null)
+        || (req.status == 'needsInfo' && req.editorId == null
+          && request.auth.uid in req.get('inquirerIds', []))
+      );
+    }
+
+    match /requestSummaries/{requestId} {
+      allow read: if isStaff();
+      // 概要を作成するのはサーバーの同期処理だけ。
     }
 
     match /requests/{requestId} {
-      // 存在しない依頼IDの確認（resource == null）は、送信の再試行で冪等性を確かめるために許可する。
-      allow read: if signedIn() && (resource == null || canRead(resource.data));
+      // 初回送信の再試行は、まだ存在しない依頼IDを確認する。
+      allow get: if isStaff() && (resource == null || canRead(resource.data));
+      // 全員向けの進行中一覧は requestSummaries を使う。
+      allow list: if isStaff() && resource.data.status == 'posted';
 
       allow create: if isRequester()
         && request.resource.data.requesterId == request.auth.uid
