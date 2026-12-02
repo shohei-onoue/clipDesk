@@ -69,7 +69,9 @@ class StaffAdminScreen extends StatelessWidget {
                                   ? ''
                                   : 'この画面は登録済みのスタッフだけが使えます'))
                           : StreamBuilder<List<StaffUser>>(
-                              stream: Services.repo.watchUsers(),
+                              stream: isManager
+                                  ? Services.repo.watchUsers()
+                                  : Services.repo.watchStaffDirectory(me),
                               builder: (context, users) {
                                 if (users.hasError) {
                                   return Center(
@@ -77,10 +79,13 @@ class StaffAdminScreen extends StatelessWidget {
                                           Text('読み込みに失敗しました：${users.error}'));
                                 }
                                 final list = [...?users.data]..sort((a, b) {
-                                    // ログイン者を先頭に、あとはメールアドレス順。
+                                    // ログイン者を先頭にし、ほかのスタッフは名前順。
                                     if (a.uid == me) return -1;
                                     if (b.uid == me) return 1;
-                                    return a.email.compareTo(b.email);
+                                    final byName = a.name.compareTo(b.name);
+                                    return byName == 0
+                                        ? a.uid.compareTo(b.uid)
+                                        : byName;
                                   });
                                 return ListView(
                                   padding: EdgeInsets.fromLTRB(

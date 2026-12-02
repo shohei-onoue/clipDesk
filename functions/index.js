@@ -10,6 +10,7 @@ const { onCall } = require('firebase-functions/v2/https');
 const { defineSecret } = require('firebase-functions/params');
 const { logger } = require('firebase-functions');
 
+const { syncStaffDirectory } = require('./staff_directory');
 const { handoffEditor } = require('./editor_handoff');
 const { syncRequestSummary } = require('./request_summary');
 const { deliver } = require('./push');
@@ -66,4 +67,20 @@ exports.handoffEditor = onCall(
   (request) => handoffEditor({
     db: getFirestore(), uid: request.auth?.uid, data: request.data,
   }),
+);
+
+exports.syncStaffDirectoryFromProfile = onDocumentWritten(
+  { document: 'users/{uid}', region: 'asia-northeast1', retry: true },
+  (event) => {
+    const before = event.data?.before;
+    const after = event.data?.after;
+    if (before?.exists === after?.exists &&
+        before?.data()?.name === after?.data()?.name) return;
+    return syncStaffDirectory(getFirestore(), event.params.uid);
+  },
+);
+
+exports.syncStaffDirectoryFromRole = onDocumentWritten(
+  { document: 'roles/{uid}', region: 'asia-northeast1', retry: true },
+  (event) => syncStaffDirectory(getFirestore(), event.params.uid),
 );

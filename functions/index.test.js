@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 
 test('公開する関数の入口を読み込める', () => {
   process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'demo-clipdesk';
-  assert.deepEqual(Object.keys(require('./index')), ['sendPushOnNotification', 'sendStaffInvite', 'syncRequestSummary', 'handoffEditor']);
+  assert.deepEqual(Object.keys(require('./index')), ['sendPushOnNotification', 'sendStaffInvite', 'syncRequestSummary', 'handoffEditor',
+    'syncStaffDirectoryFromProfile', 'syncStaffDirectoryFromRole']);
 });
 
 test('共有用の案件概要に指示書や素材を含めない', () => {
@@ -56,4 +57,29 @@ test('引き継ぎは担当と履歴・通知を同じ処理で更新し、権�
   assert.equal('status' in writes[0][1], false);
   assert.equal(writes[1][1].reason, '休暇のため');
   assert.deepEqual(writes.slice(2).map(([, value]) => value.recipientId), ['owner', 'new']);
+});
+
+test('スタッフ名簿には表示名だけを同期し、登録解除された人を除く', async () => {
+  const { syncStaffDirectory } = require('./staff_directory');
+  const profile = {
+    exists: true,
+    data: () => ({ name: '表示名', email: 'private@example.com', phone: 'private' }),
+  };
+  const actions = [];
+  let role = 'staff';
+  const db = {
+    collection: (name) => ({ doc: (id) => name + '/' + id }),
+    runTransaction: (run) => run({
+      getAll: async () => [{ data: () => ({ role }) }, profile],
+      set: (...args) => actions.push(args),
+      delete: (...args) => actions.push(args),
+    }),
+  };
+  await syncStaffDirectory(db, 'user');
+  role = null;
+  await syncStaffDirectory(db, 'user');
+  assert.deepEqual(actions, [
+    ['staffDirectory/user', { name: '表示名' }],
+    ['staffDirectory/user'],
+  ]);
 });

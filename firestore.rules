@@ -56,10 +56,15 @@ service cloud.firestore {
             && request.auth.token.email.lower() == email);
     }
 
+    match /staffDirectory/{uid} {
+      allow read: if isStaff();
+      // 登録済みスタッフの表示名を同期するサーバー処理だけが書き込む。
+    }
+
     // ログイン時に保存するプロフィール。権限判断には使わない（役割は roles/{uid}）。
     match /users/{uid} {
-      // 登録スタッフ画面の一覧のため、承認済みのスタッフ全員が読める。書き換えは本人だけ。
-      allow read: if signedIn() && (request.auth.uid == uid || isStaff());
+      allow get: if signedIn() && (request.auth.uid == uid || isManager());
+      allow list: if isManager();
       allow write: if signedIn() && request.auth.uid == uid
         && !('role' in request.resource.data);
       // 責任者は、自分以外のスタッフの情報を削除できる（書き換えはできない）。

@@ -27,6 +27,7 @@ void main() {
           .collection('users')
           .doc(u.$1)
           .set({'name': u.$2, 'email': '${u.$1}@example.com'});
+      await db.collection('staffDirectory').doc(u.$1).set({'name': u.$2});
     }
   });
 

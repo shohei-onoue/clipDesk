@@ -479,7 +479,7 @@ class _EditorName extends StatelessWidget {
     return FutureBuilder<String?>(
       future: id == null || savedName != null
           ? Future.value(savedName)
-          : Services.repo.userName(id),
+          : Services.repo.staffDisplayName(id),
       builder: (context, snap) => Text(
           id == null ? '編集者 未定' : (snap.data ?? '編集者 決定済'),
           style:

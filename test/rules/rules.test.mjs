@@ -378,12 +378,22 @@ test('責任者: 他人のプロフィールは削除だけできる。本人は
   await assertSucceeds(deleteDoc(doc(db(MGR), 'users', NOROLE)));
 });
 
-test('全アカウント（users）は承認済みのスタッフが読める。権限のない人は自分だけ', async () => {
+test('個人情報は本人と管理者だけ、スタッフには名簿の表示名だけを共有する', async () => {
   await seed();
+  await env.withSecurityRulesDisabled(async (c) => {
+    await setDoc(doc(c.firestore(), 'users', ED), { name: '編集者', email: 'private@x.y' });
+    await setDoc(doc(c.firestore(), 'staffDirectory', ED), { name: '編集者' });
+  });
   await assertSucceeds(getDocs(collection(db(MGR), 'users')));
-  await assertSucceeds(getDocs(collection(db(STAFF), 'users')));
+  await assertSucceeds(getDoc(doc(db(MGR), 'users', ED)));
+  await assertFails(getDocs(collection(db(STAFF), 'users')));
+  await assertFails(getDoc(doc(db(STAFF), 'users', ED)));
+  await assertSucceeds(getDoc(doc(db(ED), 'users', ED)));
   await assertSucceeds(getDoc(doc(db(NOROLE), 'users', NOROLE)));
   await assertFails(getDocs(collection(db(NOROLE), 'users')));
+  await assertSucceeds(getDocs(collection(db(STAFF), 'staffDirectory')));
+  await assertFails(getDoc(doc(db(NOROLE), 'staffDirectory', ED)));
+  await assertFails(setDoc(doc(db(ED), 'staffDirectory', ED), { email: 'private@x.y' }));
 });
 
 test('管理者権限がないスタッフは、ほかの人の情報を書き換えも削除もできない', async () => {

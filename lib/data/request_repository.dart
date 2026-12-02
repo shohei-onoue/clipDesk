@@ -126,16 +126,45 @@ class RequestRepository {
           : StaffAccess.none);
 
   /// 登録済みの全アカウント（承認待ちを含む）。責任者だけが読める。
-  Stream<List<StaffUser>> watchUsers() =>
-      _db.collection('users').snapshots().map((q) => [
-            for (final d in q.docs)
-              StaffUser(
-                  uid: d.id,
-                  email: d.data()['email'] as String? ?? '',
-                  name: d.data()['name'] as String? ?? '',
-                  lastName: d.data()['lastName'] as String? ?? '',
-                  firstName: d.data()['firstName'] as String? ?? '')
-          ]);
+  Stream<List<StaffUser>> watchUsers() => _db
+      .collection('users')
+      .snapshots()
+      .map((q) => q.docs.map(_profile).toList());
+
+  StaffUser _profile(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data();
+    return StaffUser(
+      uid: doc.id,
+      email: data?['email'] as String? ?? '',
+      name: data?['name'] as String? ?? '',
+      lastName: data?['lastName'] as String? ?? '',
+      firstName: data?['firstName'] as String? ?? '',
+    );
+  }
+
+  Stream<List<StaffUser>> watchStaffDirectory(String viewerId) {
+    final directory = _db.collection('staffDirectory').snapshots();
+    final ownProfile = _db.collection('users').doc(viewerId).snapshots();
+    return Rx.combineLatest2(
+        directory,
+        ownProfile,
+        (names, own) => [
+              _profile(own),
+              for (final doc in names.docs)
+                if (doc.id != viewerId)
+                  StaffUser(
+                    uid: doc.id,
+                    name: doc.data()['name'] as String? ?? '',
+                    email: '',
+                  ),
+            ]);
+  }
+
+  Future<String?> staffDisplayName(String uid) async {
+    final doc = await _db.collection('staffDirectory').doc(uid).get();
+    final name = (doc.data()?['name'] as String?)?.trim();
+    return name == null || name.isEmpty ? null : name;
+  }
 
   Future<List<StaffUser>> handoffCandidates({
     required String currentEditorId,
