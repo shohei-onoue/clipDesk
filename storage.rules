@@ -29,7 +29,7 @@ service firebase.storage {
     function sizeOk() { return request.resource.size <= 500 * 1024 * 1024; }
 
     // 依頼者が添付する動画・参考資料。依頼の作成前にアップロードするため、
-    // 依頼者本人のフォルダにだけ書ける。編集者は担当（または未割り当て）の依頼のものだけ読める。
+    // 依頼者本人のフォルダにだけ書ける。依頼の記録ができるまでは本人だけが読める。
     match /uploads/{uid}/{requestId}/{file} {
       allow create, update: if hasRole('requester') && request.auth.uid == uid && sizeOk()
         && (request.resource.contentType.matches('video/.*')
@@ -45,7 +45,8 @@ service firebase.storage {
         && (req(requestId).approvedVersion != null
           || req(requestId).status == 'pending');
       allow read: if signedIn() && (
-        request.auth.uid == uid || isStaff());
+        request.auth.uid == uid
+        || (isStaff() && reqExists(requestId) && req(requestId).requesterId == uid));
     }
 
     // ライブラリに直接追加する完成動画（と静止画）。追加した本人のフォルダにだけ書ける。
@@ -57,7 +58,9 @@ service firebase.storage {
           || (file == 'thumb.jpg' && request.resource.contentType == 'image/jpeg'));
       allow delete: if hasRole('requester') && request.auth.uid == uid;
       allow delete: if managerDeletes(requestId);
-      allow read: if signedIn() && isStaff();
+      allow read: if isStaff() && (request.auth.uid == uid
+        || (reqExists(requestId) && req(requestId).requesterId == uid
+          && req(requestId).status == 'posted'));
     }
 
     // 編集者が提出する初稿・修正動画。担当編集者が編集中／修正の間だけ書ける。

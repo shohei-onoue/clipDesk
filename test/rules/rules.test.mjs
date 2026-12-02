@@ -278,6 +278,31 @@ test('Storage: 添付は本人のフォルダだけ書込、動画は担当編�
   await assertFails(getBytes(ref(st(NOROLE), 'videos/r1/v1/v.mp4')));
 });
 
+test('Storage: 依頼・ライブラリの記録前は、アップロードした本人だけが読める', async () => {
+  await seed();
+  const bytes = new Uint8Array([1, 2, 3]);
+  const mp4 = { contentType: 'video/mp4' };
+  const material = 'uploads/req/not-sent/a.mp4';
+  const delivery = 'library/req/not-posted/a.mp4';
+  for (const path of [material, delivery]) {
+    await assertSucceeds(uploadBytes(ref(st(REQ), path), bytes, mp4));
+    await assertSucceeds(getBytes(ref(st(REQ), path)));
+    await assertFails(getBytes(ref(st(ED), path)));
+  }
+  // 同じ依頼IDがあっても、別人のフォルダにある素材は共有しない。
+  const unrelatedMaterial = 'uploads/ed/r1/unrelated.mp4';
+  await assertSucceeds(uploadBytes(ref(st(ED), unrelatedMaterial), bytes, mp4));
+  await assertFails(getBytes(ref(st(ED2), unrelatedMaterial)));
+
+  await env.withSecurityRulesDisabled(async (c) => {
+    const d = c.firestore();
+    await setDoc(doc(d, 'requests', 'not-sent'), newReq());
+    await setDoc(doc(d, 'requests', 'not-posted'), newReq({ status: 'posted' }));
+  });
+  await assertSucceeds(getBytes(ref(st(ED), material)));
+  await assertSucceeds(getBytes(ref(st(ED), delivery)));
+});
+
 test('Storage: 承認後だけ、依頼者が添付素材と承認されなかった動画を削除できる', async () => {
   const bytes = new Uint8Array([1, 2, 3]);
   const mp4 = { contentType: 'video/mp4' };
