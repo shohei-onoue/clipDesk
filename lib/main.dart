@@ -62,10 +62,9 @@ Future<void> main() async {
   await AppSettings.instance.load();
   // 起動したら、必ずオープニングを出す。ログイン状態が残っていれば、タップでホームへ進む。
   // ただしデバッグ実行（ポート 5001／5002）だけは、テスト用アカウントで自動ログインする。
-  await Boot.run();
-  // プッシュ通知をタップして開いたかを、最初の画面を決める前に調べる。
-  // 読めないときも、画面は出す。
-  await PushOpen.loadForStartup();
+  // プッシュ通知をタップして開いたかも、最初の画面を決める前に調べる（端末のキャッシュを読むだけで
+  // Firebase は使わない）。順に待つと遅いので、Firebase の準備と同時に進める。読めないときも画面は出す。
+  await Future.wait([Boot.run(), PushOpen.loadForStartup()]);
   runApp(const ClipDeskApp());
 }
 

@@ -65,9 +65,10 @@
           el.remove();
         }, 300);
       };
-      // アプリから合図が届かなくても、最初の画面が出てから10秒たったら消す。
+      // アプリから合図が届かなくても、最初の画面が出てから3秒たったら消す
+      // （動画の準備を待つあいだ、下の SKIP やログインを押せなくならないように）。
       window.addEventListener('flutter-first-frame', function () {
-        setTimeout(window.clipdeskHideLoading, 10000);
+        setTimeout(window.clipdeskHideLoading, 3000);
       });
     })();
   </script>
