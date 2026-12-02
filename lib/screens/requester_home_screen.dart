@@ -35,10 +35,15 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
 
   /// タブごとの問い合わせ。表示中のタブの案件だけをサーバーから取る（投稿済みは取らない）。
   /// 同じタブに戻ったとき、作り直さない。
-  final _streams = <DashboardTab, Stream<List<VideoRequest>>>{};
+  final _streams = <(DashboardTab, String?), Stream<List<VideoRequest>>>{};
 
-  Stream<List<VideoRequest>> _streamFor(DashboardTab t) => _streams.putIfAbsent(
-      t, () => Services.repo.watchActiveRequests(statuses: t.statuses));
+  Stream<List<VideoRequest>> _streamFor(DashboardTab tab, String uid) =>
+      _streams.putIfAbsent(
+        (tab, tab == DashboardTab.mine ? uid : null),
+        () => tab == DashboardTab.mine
+            ? Services.repo.watchMyActionRequests(uid)
+            : Services.repo.watchActiveRequests(statuses: tab.statuses),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +78,8 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                       Expanded(
                         child: StreamBuilder<List<VideoRequest>>(
                           // 登録スタッフは、権限に関わらず全案件のカードを見られる（投稿済みはライブラリ）。
-                          stream: _streamFor(_tab),
+                          key: ValueKey((_tab, uid)),
+                          stream: _streamFor(_tab, uid),
                           builder: (context, snap) {
                             if (snap.hasError) {
                               return Center(
@@ -89,10 +95,17 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                                       color: AppColors.white));
                             }
                             final list = sortForHome(
-                                applyDashboardTab(snap.data!, _tab), role);
+                                applyDashboardTab(snap.data!, _tab), role,
+                                uid: uid);
                             // カードがないときは、メッセージを出さず空のまま。
                             return list.isEmpty
-                                ? const SizedBox.shrink()
+                                ? (_tab == DashboardTab.mine
+                                    ? Center(
+                                        child: Text(_tab.emptyText,
+                                            textAlign: TextAlign.center,
+                                            style: AppText.dark(14)),
+                                      )
+                                    : const SizedBox.shrink())
                                 : Align(
                                     alignment: Alignment.topCenter,
                                     child: ConstrainedBox(

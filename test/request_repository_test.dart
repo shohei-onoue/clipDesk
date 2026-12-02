@@ -68,6 +68,32 @@ void main() {
           .map((d) => {...d.data(), 'id': d.id})
           .toList();
 
+  test('要対応は本人の依頼と担当案件だけを取得する', () async {
+    final restricted = RequestRepository(db: db, useRequestSummaries: true);
+    for (final (id, requester, editor, status, approved) in [
+      ('answer', 'me', 'other', 'needsInfo', null),
+      ('review', 'me', 'other', 'review', null),
+      ('publish', 'other', 'me', 'review', 1),
+      ('revise', 'other', 'me', 'revision', null),
+      ('resume', 'other', 'me', 'pending', null),
+      ('unassigned', 'other', null, 'pending', null),
+      ('another', 'other', 'third', 'editing', null),
+      ('ownerWaiting', 'me', 'other', 'editing', null),
+      ('editorWaiting', 'other', 'me', 'review', null),
+      ('done', 'me', 'other', 'posted', 1),
+    ]) {
+      await db.collection('requestSummaries').doc(id).set({
+        'requesterId': requester,
+        'editorId': editor,
+        'status': status,
+        'approvedVersion': approved,
+      });
+    }
+    final items = await restricted.watchMyActionRequests('me').first;
+    expect(items.map((request) => request.id),
+        unorderedEquals(['answer', 'review', 'publish', 'revise', 'resume']));
+  });
+
   test('一覧は共有概要を読み、案件詳細の指示書は取得しない', () async {
     final restricted = RequestRepository(db: db, useRequestSummaries: true);
     await db.collection('requests').doc('r1').set({

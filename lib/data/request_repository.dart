@@ -310,6 +310,17 @@ class RequestRepository {
         .map((q) => _toRequests(q.docs));
   }
 
+  Stream<List<VideoRequest>> watchMyActionRequests(String uid) =>
+      _dashboardRequests
+          .where(Filter.or(
+            Filter('requesterId', isEqualTo: uid),
+            Filter('editorId', isEqualTo: uid),
+          ))
+          .snapshots()
+          .map((q) => _toRequests(q.docs)
+              .where((request) => needsActionFrom(request, uid))
+              .toList());
+
   /// ライブラリ：投稿済みの案件を、承認が新しい順に [limit] 件まで。
   /// 並べ替えには複合インデックス（status と approvedAt、`firestore.indexes.json`）が要る。
   /// まだ作られていない間は、絞り込みだけで全件取って並べ替える（動くが、件数が多いと遅い）。

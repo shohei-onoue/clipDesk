@@ -15,6 +15,14 @@ bool needsMyAction(VideoRequest r, UserRole role) {
       (r.status == RequestStatus.review && r.approved);
 }
 
+/// 自分が依頼者または担当編集者で、次の操作が必要な案件。
+bool needsActionFrom(VideoRequest request, String uid) {
+  if (request.requesterId == uid) {
+    return needsMyAction(request, UserRole.requester);
+  }
+  return request.editorId == uid && needsMyAction(request, UserRole.editor);
+}
+
 /// 自分がやること（対応待ちのときだけ）。
 String? myActionLabel(VideoRequest r, UserRole role) {
   if (!needsMyAction(r, role)) return null;
@@ -121,6 +129,7 @@ bool canOpenRequestDetails(VideoRequest request, String uid,
 /// 依頼＝受付待ち・要確認、編集＝編集中・修正、確認＝初稿確認。投稿済はライブラリで見る。
 enum DashboardTab {
   all('すべて'),
+  mine('要対応'),
   request('依頼'),
   edit('編集'),
   confirm('確認');
@@ -131,7 +140,7 @@ enum DashboardTab {
   /// このタブに出す進捗。Firestore の問い合わせ（サーバー側の絞り込み）に使う。
   /// [matches] と同じ内容にしておく（`all` は投稿済み以外のすべて）。
   Set<RequestStatus> get statuses => switch (this) {
-        DashboardTab.all => {
+        DashboardTab.all || DashboardTab.mine => {
             for (final s in RequestStatus.values)
               if (s != RequestStatus.posted) s
           },
@@ -144,7 +153,9 @@ enum DashboardTab {
       };
 
   bool matches(VideoRequest r) => switch (this) {
-        DashboardTab.all => r.status != RequestStatus.posted,
+        DashboardTab.all ||
+        DashboardTab.mine =>
+          r.status != RequestStatus.posted,
         DashboardTab.request => r.status == RequestStatus.pending ||
             r.status == RequestStatus.needsInfo,
         DashboardTab.edit => r.status == RequestStatus.editing ||
@@ -155,6 +166,7 @@ enum DashboardTab {
   /// 該当する依頼がないときの案内。
   String get emptyText => switch (this) {
         DashboardTab.all => '進行中の依頼はありません',
+        DashboardTab.mine => '自分の対応待ちの依頼はありません',
         DashboardTab.request => '受付待ち・要確認の依頼はありません',
         DashboardTab.edit => '編集中・修正の依頼はありません',
         DashboardTab.confirm => '初稿確認の依頼はありません',
@@ -175,11 +187,15 @@ List<VideoRequest> applyHomeFilter(
     ];
 
 /// 並び順：自分の対応待ちが先、次に納期が近い順（納期なしは後ろ）、最後に新しい順。
-List<VideoRequest> sortForHome(List<VideoRequest> list, UserRole role) {
+List<VideoRequest> sortForHome(List<VideoRequest> list, UserRole role,
+    {String? uid}) {
+  bool requiresAction(VideoRequest request) => uid == null
+      ? needsMyAction(request, role)
+      : needsActionFrom(request, uid);
   final out = [...list];
   out.sort((a, b) {
-    final am = needsMyAction(a, role) ? 0 : 1;
-    final bm = needsMyAction(b, role) ? 0 : 1;
+    final am = requiresAction(a) ? 0 : 1;
+    final bm = requiresAction(b) ? 0 : 1;
     if (am != bm) return am - bm;
     final ad = a.dueDate, bd = b.dueDate;
     if (ad != null && bd != null) {
