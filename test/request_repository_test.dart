@@ -68,6 +68,22 @@ void main() {
           .map((d) => {...d.data(), 'id': d.id})
           .toList();
 
+  test('一覧は共有概要を読み、案件詳細の指示書は取得しない', () async {
+    final restricted = RequestRepository(db: db, useRequestSummaries: true);
+    await db.collection('requests').doc('r1').set({
+      'title': '詳細',
+      'status': 'editing',
+      'brief': {'purpose': '個別の指示'},
+    });
+    await db.collection('requestSummaries').doc('r1').set({
+      'title': '概要',
+      'status': 'editing',
+    });
+    final item = (await restricted.watchActiveRequests().first).single;
+    expect(item.brief.title, '概要');
+    expect(item.brief.purpose, isEmpty);
+  });
+
   test('ライブラリへの直接追加：投稿済みとして保存し、通知は出さず、削除でファイルも消える', () async {
     final at = DateTime(2026, 11, 26, 15, 30);
     Future<void> add({String title = ' 会社紹介 ', String poster = '山田 花子'}) =>

@@ -10,6 +10,7 @@ const { onCall } = require('firebase-functions/v2/https');
 const { defineSecret } = require('firebase-functions/params');
 const { logger } = require('firebase-functions');
 
+const { handoffEditor } = require('./editor_handoff');
 const { syncRequestSummary } = require('./request_summary');
 const { deliver } = require('./push');
 const { sendInvite, createMailer } = require('./invite');
@@ -58,4 +59,11 @@ exports.sendStaffInvite = onCall(
 exports.syncRequestSummary = onDocumentWritten(
   { document: 'requests/{requestId}', region: 'asia-northeast1', retry: true },
   (event) => syncRequestSummary(getFirestore(), event.params.requestId),
+);
+
+exports.handoffEditor = onCall(
+  { region: 'asia-northeast1', maxInstances: 5 },
+  (request) => handoffEditor({
+    db: getFirestore(), uid: request.auth?.uid, data: request.data,
+  }),
 );

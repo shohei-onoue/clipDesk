@@ -245,7 +245,8 @@ List<AppNotification> unreadOf(List<AppNotification> all, DateTime? seenAt) => [
 bool isNotificationProcessed(
     AppNotification n, VideoRequest? request, String uid) {
   if (n.type == NotificationType.approved ||
-      n.type == NotificationType.cancelled) {
+      n.type == NotificationType.cancelled ||
+      n.type == NotificationType.editorHandoff) {
     return false;
   }
   if (request == null) return true; // 依頼が削除された

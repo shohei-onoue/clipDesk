@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:rxdart/rxdart.dart';
 
@@ -135,6 +136,41 @@ class RequestRepository {
                   lastName: d.data()['lastName'] as String? ?? '',
                   firstName: d.data()['firstName'] as String? ?? '')
           ]);
+
+  Future<List<StaffUser>> handoffCandidates({
+    required String currentEditorId,
+    required String requesterId,
+  }) async {
+    final roles = await _db.collection('roles').get();
+    final eligible = {
+      for (final doc in roles.docs)
+        if (StaffAccess.fromRole(doc.data()['role']).canEdit) doc.id,
+    };
+    final users = await watchUsers().first;
+    return [
+      for (final user in users)
+        if (user.uid != currentEditorId &&
+            user.uid != requesterId &&
+            eligible.contains(user.uid))
+          user,
+    ]..sort((a, b) => a.name.compareTo(b.name));
+  }
+
+  Future<void> handoffEditor({
+    required String requestId,
+    required String expectedEditorId,
+    required String nextEditorId,
+    required String reason,
+  }) async {
+    await FirebaseFunctions.instanceFor(region: 'asia-northeast1')
+        .httpsCallable('handoffEditor')
+        .call<Object?>({
+      'requestId': requestId,
+      'expectedEditorId': expectedEditorId,
+      'nextEditorId': nextEditorId,
+      'reason': reason,
+    });
+  }
 
   /// ログイン者本人の名前・メールアドレス（users/{uid} の表示用の値）を直す。
   /// 他人の分は直せない（ルールでも拒否）。
@@ -350,7 +386,8 @@ class RequestRepository {
 
   Stream<VideoRequest?> watchRequest(String id) => _requests
       .doc(id)
-      .snapshots()
+      .snapshots(includeMetadataChanges: _useRequestSummaries)
+      .where((s) => !_useRequestSummaries || !s.metadata.isFromCache)
       .map((s) => s.exists ? VideoRequest.fromDoc(s.id, s.data()!) : null);
 
   Stream<List<Submission>> watchSubmissions(String id) =>
@@ -391,6 +428,7 @@ class RequestRepository {
         for (final note in list)
           if (note.type != NotificationType.approved &&
               note.type != NotificationType.cancelled &&
+              note.type != NotificationType.editorHandoff &&
               note.requestId.isNotEmpty)
             note.requestId,
       }.toList();
@@ -698,10 +736,11 @@ class RequestRepository {
         if (r.inquiryFromRevision) 'inquiryFrom': null,
       },
       // 要確認への回答のときだけ通知する（受付待ちの内容編集は通知しない）。
-      // 通知先は、問い合わせた編集者全員と、担当の編集者。
+      // 担当がいる場合は現在の担当に、担当がいない場合は問合せをした編集者全員に通知する。
       extra: (tx, r) {
         if (r.status != RequestStatus.needsInfo) return;
-        for (final id in {...asked, if (r.editorId != null) r.editorId!}) {
+        final recipients = r.editorId == null ? asked : {r.editorId!};
+        for (final id in recipients) {
           tx.set(
               _notifications.doc('${requestId}_resubmit_${r.reviewRound}_$id'),
               {

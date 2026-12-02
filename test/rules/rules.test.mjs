@@ -315,6 +315,9 @@ test('Storage: 依頼・ライブラリの記録前は、アップロードし�
   });
   await assertSucceeds(getBytes(ref(st(ED), material)));
   await assertSucceeds(getBytes(ref(st(ED), delivery)));
+  await env.withSecurityRulesDisabled((c) =>
+    deleteDoc(doc(c.firestore(), 'roles', REQ)));
+  await assertFails(getBytes(ref(st(REQ), material)));
 });
 
 test('Storage: 承認後だけ、依頼者が添付素材と承認されなかった動画を削除できる', async () => {

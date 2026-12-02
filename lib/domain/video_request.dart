@@ -212,7 +212,8 @@ enum NotificationType {
   approved,
   needsInfo,
   resubmitted,
-  cancelled;
+  cancelled,
+  editorHandoff;
 
   static NotificationType? parse(Object? v) {
     for (final t in values) {

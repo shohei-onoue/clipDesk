@@ -58,7 +58,7 @@ service firebase.storage {
         && req(requestId).requesterId == request.auth.uid
         && (req(requestId).approvedVersion != null
           || req(requestId).status == 'pending');
-      allow read: if signedIn() && (
+      allow read: if isStaff() && (
         request.auth.uid == uid
         || (reqExists(requestId) && req(requestId).requesterId == uid
           && canReadMaterial(req(requestId))));

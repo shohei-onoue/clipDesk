@@ -5,7 +5,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/app_colors.dart';
 import '../core/app_text.dart';
 import '../core/app_tokens.dart';
+import '../core/night_theme.dart';
 import '../core/responsive.dart';
+import '../data/request_repository.dart' show StaffUser;
 import '../data/services.dart';
 import '../data/storage_service.dart';
 import '../domain/brief.dart';
@@ -101,7 +103,12 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
         final canEdit = snap.data?.canEdit ?? false;
         final effective =
             canEdit && request.requesterId != uid ? UserRole.editor : role;
-        return _Body(request: request, uid: uid, role: effective);
+        return _Body(
+          request: request,
+          uid: uid,
+          role: effective,
+          manager: snap.data?.manager ?? false,
+        );
       },
     );
   }
@@ -112,11 +119,13 @@ class _Body extends StatefulWidget {
       {required this.request,
       required this.uid,
       required this.role,
-      this.docsOnly = false});
+      this.docsOnly = false,
+      this.manager = false});
   final VideoRequest request;
 
   /// true なら、基本情報と指示書だけを出す（ライブラリの依頼詳細ダイアログ用。添付資料は出さない）。
   final bool docsOnly;
+  final bool manager;
   final String uid;
   final UserRole role;
 
@@ -126,6 +135,7 @@ class _Body extends StatefulWidget {
 
 class _BodyState extends State<_Body> {
   bool _busy = false;
+  bool _choosingEditor = false;
 
   VideoRequest get q => widget.request;
 
@@ -264,6 +274,73 @@ class _BodyState extends State<_Body> {
     final t = await showVoiceMessageDialog(context,
         title: title, hint: hint, sendLabel: sendLabel);
     return t == null || t.isEmpty ? null : t;
+  }
+
+  Future<void> _handoffEditor() async {
+    final current = q.editorId;
+    if (current == null || _busy || _choosingEditor) return;
+    final requestId = q.id;
+    setState(() => _choosingEditor = true);
+    try {
+      final candidates = await Services.repo.handoffCandidates(
+        currentEditorId: current,
+        requesterId: q.requesterId,
+      );
+      if (!mounted) return;
+      if (candidates.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('引き継ぎ先に選べるスタッフがいません。'),
+        ));
+        return;
+      }
+      final next = await showDialog<StaffUser>(
+        context: context,
+        builder: (context) => Theme(
+          data: nightTheme,
+          child: SimpleDialog(
+            title: const Text('新しい編集担当を選ぶ'),
+            children: [
+              for (final candidate in candidates)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(context, candidate),
+                  child: Text(candidate.name.isEmpty
+                      ? candidate.email
+                      : candidate.name),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (next == null || !mounted) return;
+      final name = next.name.isEmpty ? next.email : next.name;
+      final reason = await _askText(
+          '$name さんに引き継ぎますか？', '変更理由を500文字以内で入力してください。',
+          sendLabel: '担当を変更');
+      if (reason == null || !mounted) return;
+      if (reason.trim().isEmpty || reason.trim().length > 500) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('変更理由を1〜500文字で入力してください。'),
+        ));
+        return;
+      }
+      await _run(
+        () => Services.repo.handoffEditor(
+          requestId: requestId,
+          expectedEditorId: current,
+          nextEditorId: next.uid,
+          reason: reason,
+        ),
+        done: '担当を変更し、依頼者と新しい編集担当に通知しました。',
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('エラー：引き継ぎ先を読み込めませんでした。通信を確認してもう一度お試しください。'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _choosingEditor = false);
+    }
   }
 
   /// 「その他指示」の表示。以前の方式で書き足された問合せへの回答の行は出さない
@@ -670,6 +747,17 @@ class _BodyState extends State<_Body> {
           InfoRow('納期', dateText(_due), onEdit: editable ? _editDue : null),
           InfoRow('長さ', length),
           InfoRow('担当', editorLabel),
+          if (widget.manager &&
+              !widget.docsOnly &&
+              q.editorId != null &&
+              s != RequestStatus.posted)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _busy || _choosingEditor ? null : _handoffEditor,
+                child: Text('担当を引き継ぐ', style: AppText.dark(14)),
+              ),
+            ),
         ]);
     final Widget briefCard = DetailCard(speech: _briefSpeech(), children: [
       Text('指示書', style: AppText.dark(r.x(16))),
