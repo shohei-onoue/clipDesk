@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import '../widgets/intro_painter.dart';
 
 import '../core/app_colors.dart';
+import '../core/boot_loading.dart';
 import '../core/part_colors.dart';
 import '../core/app_text.dart';
 import '../core/responsive.dart';
@@ -85,6 +86,9 @@ class _LoginScreenState extends State<LoginScreen>
       // ログイン済みのときは、勝手にホームへ移らず、タップされるまでオープニングを出す。
       debugPrint('Opening video: $error');
       if (mounted && !Services.isSignedIn) _openForm();
+    } finally {
+      // 動画を出せる状態になった（または出せない）ので、読み込み中の画面を消す。
+      BootLoading.hideAfterFrame();
     }
   }
 

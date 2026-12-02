@@ -122,6 +122,7 @@ void main() {
     // 開いてから確かめるダイアログ・シート（操作は openers）。
     '通知ダイアログ': () => const MenuScreen(),
     'スタッフ編集ダイアログ': () => const StaffAdminScreen(),
+    'スタッフ削除ボタン': () => const StaffAdminScreen(),
     '添付のシート': () => const ChatScreen(),
     '動画の長さのシート': () => const ChatScreen(),
     'ライブラリ追加ダイアログ': () => const DeliveryLibraryScreen(),
@@ -135,6 +136,12 @@ void main() {
       await _settle(tester);
       await _tap(tester, _label('編集').last);
       expect(find.byType(AlertDialog), findsOneWidget);
+    },
+    'スタッフ削除ボタン': (tester) async {
+      // 管理者権限がない人のカードを開く。カードの高さに、削除ボタンが収まる。
+      await tester.drag(_label('編集 花子').first, const Offset(-300, 0));
+      await _settle(tester);
+      expect(_label('削除').hitTestable(), findsOneWidget);
     },
     '添付のシート': (tester) async {
       await _answerUntil(

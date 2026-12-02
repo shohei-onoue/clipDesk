@@ -22,7 +22,7 @@ import '../widgets/ruby_text.dart';
 /// - 依頼する → /chat（チャットで指示書を作る）
 /// - ダッシュボード → /home（依頼者は自分の依頼、編集者は編集依頼を並べる。タイトルは共通）
 /// - ライブラリ → /library（承認された編集完了動画の一覧）
-/// - 登録スタッフ → /staff（責任者だけ）
+/// - 登録スタッフ → /staff（承認済みのスタッフ全員。招待・削除は責任者だけ）
 /// 選んだ立場は [RequestRepository.staffMode] に保持し、roles/{uid} が 'staff' のとき使う。
 class MenuScreen extends StatelessWidget {
   const MenuScreen({super.key});
@@ -98,7 +98,7 @@ class MenuScreen extends StatelessWidget {
                         textLeft: 10,
                         onTap: () => _go(context, null, '/library'),
                       ),
-                      if (a.manager)
+                      if (a.approved)
                         _MenuCard(
                           ruby: '',
                           title: '登録スタッフ',

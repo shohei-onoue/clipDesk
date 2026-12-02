@@ -55,7 +55,10 @@ const note = (type, extra) => ({
 test('役割: 自分の役割は読めるが書き換えられない（昇格不可）', async () => {
   await seed();
   await assertSucceeds(getDoc(doc(db(REQ), 'roles', REQ)));
-  await assertFails(getDoc(doc(db(REQ), 'roles', ED)));
+  // 承認済みのスタッフは、登録スタッフ画面のため、ほかの人の役割も読める（書き換えは不可）。
+  await assertSucceeds(getDoc(doc(db(REQ), 'roles', ED)));
+  await assertFails(getDoc(doc(db(NOROLE), 'roles', ED)));
+  await assertFails(setDoc(doc(db(REQ), 'roles', ED), { role: 'staff', manager: true }));
   await assertFails(setDoc(doc(db(REQ), 'roles', REQ), { role: 'editor' }));
   await assertFails(setDoc(doc(db(NOROLE), 'roles', NOROLE), { role: 'editor' }));
   await assertFails(setDoc(doc(db(REQ), 'users', REQ), { role: 'editor' }));
@@ -333,11 +336,20 @@ test('責任者: 他人のプロフィールは削除だけできる。本人は
   await assertSucceeds(deleteDoc(doc(db(MGR), 'users', NOROLE)));
 });
 
-test('責任者: 全アカウント（users）を読める。他の人は自分だけ', async () => {
+test('全アカウント（users）は承認済みのスタッフが読める。権限のない人は自分だけ', async () => {
   await seed();
   await assertSucceeds(getDocs(collection(db(MGR), 'users')));
+  await assertSucceeds(getDocs(collection(db(STAFF), 'users')));
   await assertSucceeds(getDoc(doc(db(NOROLE), 'users', NOROLE)));
-  await assertFails(getDocs(collection(db(STAFF), 'users')));
+  await assertFails(getDocs(collection(db(NOROLE), 'users')));
+});
+
+test('管理者権限がないスタッフは、ほかの人の情報を書き換えも削除もできない', async () => {
+  await seed();
+  await assertFails(updateDoc(doc(db(STAFF), 'users', NOROLE), { name: '別の名前' }));
+  await assertFails(deleteDoc(doc(db(STAFF), 'users', NOROLE)));
+  await assertFails(deleteDoc(doc(db(STAFF), 'roles', ED)));
+  await assertSucceeds(setDoc(doc(db(STAFF), 'users', STAFF), { name: '本人', email: 's@x.y' }));
 });
 
 test('招待: 責任者だけが作れる。本人は確認済みメールで、招待どおりの権限だけ自分に付けられる', async () => {

@@ -27,7 +27,8 @@ service cloud.firestore {
     function isStaff() { return isEditor() || isRequester(); }
 
     match /roles/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isManager());
+      // 登録スタッフ画面で、承認済みのスタッフ全員が、ほかの人の管理者権限の有無を表示する。
+      allow read: if signedIn() && (request.auth.uid == uid || isStaff());
       // 招待メールで登録した本人が、招待された内容どおりの権限を自分に付ける（メール確認済みのときだけ）。
       allow create: if signedIn() && request.auth.uid == uid
         && request.auth.token.email_verified == true
@@ -57,7 +58,8 @@ service cloud.firestore {
 
     // ログイン時に保存するプロフィール。権限判断には使わない（役割は roles/{uid}）。
     match /users/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isManager());
+      // 登録スタッフ画面の一覧のため、承認済みのスタッフ全員が読める。書き換えは本人だけ。
+      allow read: if signedIn() && (request.auth.uid == uid || isStaff());
       allow write: if signedIn() && request.auth.uid == uid
         && !('role' in request.resource.data);
       // 責任者は、自分以外のスタッフの情報を削除できる（書き換えはできない）。

@@ -2,6 +2,7 @@ import 'package:clipdesk/data/request_repository.dart';
 import 'package:clipdesk/data/services.dart';
 import 'package:clipdesk/data/storage_service.dart';
 import 'package:clipdesk/screens/staff_admin_screen.dart';
+import 'package:clipdesk/widgets/role_chip.dart';
 import 'package:clipdesk/widgets/ruby_text.dart' as ruby;
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -52,6 +53,19 @@ void main() {
       (await db.collection('users').doc(uid).get()).exists &&
       (await db.collection('roles').doc(uid).get()).exists;
 
+  testWidgets('権限がないカードにもグレーのバッジを出し、削除ボタンの高さをそろえる', (t) async {
+    final handle = t.ensureSemantics();
+    await open(t, '編集 花子');
+    final chips = t.widgetList<RoleChip>(find.byType(RoleChip)).toList();
+    // 一覧は本人（権限あり）が先頭。
+    expect([for (final c in chips) c.selected], [true, false]);
+    // 本人のカード（編集）と、権限がないカード（削除）のボタンは同じ高さ。
+    expect(t.getSize(find.byKey(const ValueKey('削除'))).height,
+        t.getSize(find.byKey(const ValueKey('編集'))).height);
+    expect(find.bySemanticsLabel(RegExp('管理者権限 なし')), findsOneWidget);
+    handle.dispose();
+  });
+
   testWidgets('ほかのスタッフのカードには、編集ボタンがない', (t) async {
     await open(t, '編集 花子');
     expect(label('編集').hitTestable(), findsNothing);
@@ -65,6 +79,33 @@ void main() {
     await t.pumpAndSettle();
     expect(label('スタッフ情報を編集'), findsOneWidget);
     expect(label('パスワードの変更（変えない場合は空欄）'), findsOneWidget);
+  });
+
+  testWidgets('管理者権限がないスタッフは、一覧を見られて、自分の編集だけできる（招待・削除は出ない）', (t) async {
+    Services.uidOverride = 'e1';
+    await t.pumpWidget(const MaterialApp(home: StaffAdminScreen()));
+    await t.pumpAndSettle();
+    expect(label('依頼 太郎'), findsOneWidget);
+    expect(label('編集 花子'), findsOneWidget);
+    expect(find.byTooltip('スタッフを招待'), findsNothing);
+    // ほかの人のカードは、スワイプしても削除ボタンが出ない。
+    await t.drag(label('依頼 太郎'), const Offset(-300, 0));
+    await t.pumpAndSettle();
+    expect(delete(), findsNothing);
+    // 自分のカードは、編集できる。
+    await t.drag(label('編集 花子'), const Offset(-300, 0));
+    await t.pumpAndSettle();
+    await t.tap(label('編集').hitTestable());
+    await t.pumpAndSettle();
+    expect(label('スタッフ情報を編集'), findsOneWidget);
+  });
+
+  testWidgets('権限のない（承認前の）アカウントには、一覧を出さない', (t) async {
+    Services.uidOverride = 'x1';
+    await t.pumpWidget(const MaterialApp(home: StaffAdminScreen()));
+    await t.pumpAndSettle();
+    expect(label('依頼 太郎'), findsNothing);
+    expect(find.text('この画面は登録済みのスタッフだけが使えます'), findsOneWidget);
   });
 
   testWidgets('削除は5秒の長押し。途中で離すと削除せず、案内を出す', (t) async {
@@ -201,7 +242,8 @@ void main() {
       });
     }
 
-    visit(t.binding.renderViews.single.owner!.semanticsOwner!.rootSemanticsNode!,
+    visit(
+        t.binding.renderViews.single.owner!.semanticsOwner!.rootSemanticsNode!,
         Matrix4.identity());
     expect(covering, isEmpty);
     handle.dispose();
@@ -224,15 +266,16 @@ void main() {
   });
 
   testWidgets('認証側の名前を変えられないときは、保存せずに知らせる', (t) async {
-    Services.displayNameOverride =
-        (_) async => throw FirebaseAuthException(code: 'network-request-failed');
+    Services.displayNameOverride = (_) async =>
+        throw FirebaseAuthException(code: 'network-request-failed');
     await open(t, '依頼 太郎');
     await t.tap(label('編集').hitTestable());
     await t.pumpAndSettle();
     await t.ensureVisible(label('保存する'));
     await t.tap(label('保存する'));
     await t.pumpAndSettle();
-    expect(find.textContaining('名前を保存できませんでした', findRichText: true), findsWidgets);
+    expect(
+        find.textContaining('名前を保存できませんでした', findRichText: true), findsWidgets);
     expect(label('スタッフ情報を編集'), findsOneWidget);
     expect((await db.collection('users').doc('u1').get()).data()!['name'],
         '依頼 太郎');

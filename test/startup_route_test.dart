@@ -1,3 +1,4 @@
+import 'package:clipdesk/core/boot_loading.dart';
 import 'package:clipdesk/data/request_repository.dart';
 import 'package:clipdesk/data/services.dart';
 import 'package:clipdesk/data/storage_service.dart';
@@ -66,6 +67,16 @@ void main() {
     await t.tap(find.text('SKIP'));
     await settle(t);
     expect(find.byType(EditableText), findsNWidgets(2));
+    await close(t);
+  });
+
+  testWidgets('オープニングの動画を出せないときも、読み込み中の画面は消す', (t) async {
+    var hidden = 0;
+    BootLoading.hideOverride = () => hidden++;
+    addTearDown(() => BootLoading.hideOverride = null);
+    await open(t, '/');
+    await settle(t);
+    expect(hidden, 1);
     await close(t);
   });
 

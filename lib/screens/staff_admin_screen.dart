@@ -18,11 +18,12 @@ import '../widgets/app_header.dart';
 import '../widgets/hold_to_confirm.dart';
 import '../widgets/ruby_text.dart';
 
-/// スタッフ管理（責任者のみ）。登録済みのスタッフを一覧で表示する。
-/// 右下の招待ボタン（人に＋のアイコン）から招待画面（/staff/invite）へ進む。
+/// 登録スタッフ。承認済みのスタッフは誰でも、登録済みのスタッフを一覧で見られる。
+/// 管理者権限がない人は、閲覧と自分の情報の編集だけ（招待・登録待ち・削除は出ない）。
+/// 管理者権限がある人は、右下の招待ボタン（人に＋のアイコン）から招待画面（/staff/invite）へ進める。
 /// 権限：全員が依頼も編集もできる。責任者の印は、招待するときに付ける。
 /// 編集できるのはログイン者本人の情報（名前・メールアドレス・パスワード）だけ。
-/// 削除（承認の取り消し）は、5秒の長押し。自分の情報は削除できない。
+/// 削除（承認の取り消し）は、管理者権限がある人だけの5秒の長押し。自分の情報は削除できない。
 class StaffAdminScreen extends StatelessWidget {
   const StaffAdminScreen({super.key});
 
@@ -30,85 +31,99 @@ class StaffAdminScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final r = context.r;
     final me = Services.uid;
-    return Theme(
-      data: nightTheme,
-      child: Scaffold(
-        backgroundColor: AppColors.ink,
-        drawer: const AppDrawer(),
-        floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-        floatingActionButton: FloatingActionButton(
-          tooltip: 'スタッフを招待',
-          backgroundColor: PartColors.toggleFill,
-          foregroundColor: AppColors.on(PartColors.toggleFill),
-          onPressed: () => Navigator.of(context).pushNamed('/staff/invite'),
-          // 人を招待する操作なので、人に＋のアイコン（Figma の一覧にないため Material）。
-          child: Icon(Icons.person_add_alt_1,
-              size: 32, color: AppColors.on(PartColors.toggleFill)),
-        ),
-        body: SafeArea(
-          child: Column(children: [
-            const AppHeader(title: 'スタッフ管理'),
-            Expanded(
-              child: me == null
-                  ? Center(
-                      child: Text('ログインしてください',
-                          style: AppText.dark(14, weight: FontWeight.w400)))
-                  : StreamBuilder<StaffAccess>(
-                      stream: Services.repo.watchAccess(me),
-                      builder: (context, access) {
-                        if (!(access.data?.manager ?? false)) {
-                          return Center(
+    return StreamBuilder<StaffAccess>(
+      stream: me == null ? null : Services.repo.watchAccess(me),
+      builder: (context, access) {
+        final isManager = access.data?.manager ?? false;
+        return Theme(
+          data: nightTheme,
+          child: Scaffold(
+            backgroundColor: AppColors.ink,
+            drawer: const AppDrawer(),
+            floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+            // 招待できるのは、管理者権限がある人だけ。
+            floatingActionButton: isManager
+                ? FloatingActionButton(
+                    tooltip: 'スタッフを招待',
+                    backgroundColor: PartColors.toggleFill,
+                    foregroundColor: AppColors.on(PartColors.toggleFill),
+                    onPressed: () =>
+                        Navigator.of(context).pushNamed('/staff/invite'),
+                    // 人を招待する操作なので、人に＋のアイコン（Figma の一覧にないため Material）。
+                    child: Icon(Icons.person_add_alt_1,
+                        size: 32, color: AppColors.on(PartColors.toggleFill)),
+                  )
+                : null,
+            body: SafeArea(
+              child: Column(children: [
+                const AppHeader(title: 'スタッフ管理'),
+                Expanded(
+                  child: me == null
+                      ? Center(
+                          child: Text('ログインしてください',
+                              style: AppText.dark(14, weight: FontWeight.w400)))
+                      : !(access.data?.approved ?? false)
+                          ? Center(
                               child: Text(access.connectionState ==
                                       ConnectionState.waiting
                                   ? ''
-                                  : 'この画面は責任者だけが使えます'));
-                        }
-                        return StreamBuilder<List<StaffUser>>(
-                          stream: Services.repo.watchUsers(),
-                          builder: (context, users) {
-                            if (users.hasError) {
-                              return Center(
-                                  child: Text('読み込みに失敗しました：${users.error}'));
-                            }
-                            final list = [...?users.data]..sort((a, b) {
-                                // ログイン者を先頭に、あとはメールアドレス順。
-                                if (a.uid == me) return -1;
-                                if (b.uid == me) return 1;
-                                return a.email.compareTo(b.email);
-                              });
-                            return ListView(
-                              padding: EdgeInsets.fromLTRB(
-                                  r.x(10), r.x(10), r.x(10), r.x(88)),
-                              children: [
-                                const _PendingInvites(),
-                                for (final u in list)
-                                  // 一覧が入れ替わっても、長押し中の削除が別の人に移らないようにする。
-                                  _UserTile(
-                                      key: ValueKey(u.uid),
-                                      user: u,
-                                      isMe: u.uid == me),
-                                if (list.length <= 1 && users.hasData)
-                                  const Padding(
-                                    padding: EdgeInsets.all(16),
-                                    child: Text('ほかの登録アカウントはありません'),
-                                  ),
-                              ],
-                            );
-                          },
-                        );
-                      },
-                    ),
+                                  : 'この画面は登録済みのスタッフだけが使えます'))
+                          : StreamBuilder<List<StaffUser>>(
+                              stream: Services.repo.watchUsers(),
+                              builder: (context, users) {
+                                if (users.hasError) {
+                                  return Center(
+                                      child:
+                                          Text('読み込みに失敗しました：${users.error}'));
+                                }
+                                final list = [...?users.data]..sort((a, b) {
+                                    // ログイン者を先頭に、あとはメールアドレス順。
+                                    if (a.uid == me) return -1;
+                                    if (b.uid == me) return 1;
+                                    return a.email.compareTo(b.email);
+                                  });
+                                return ListView(
+                                  padding: EdgeInsets.fromLTRB(
+                                      r.x(10), r.x(10), r.x(10), r.x(88)),
+                                  children: [
+                                    // 登録待ちの招待は、管理者権限がある人だけ（ルールでも読めない）。
+                                    if (isManager) const _PendingInvites(),
+                                    for (final u in list)
+                                      // 一覧が入れ替わっても、長押し中の削除が別の人に移らないようにする。
+                                      _UserTile(
+                                          key: ValueKey(u.uid),
+                                          user: u,
+                                          isMe: u.uid == me,
+                                          canDelete: isManager),
+                                    if (list.length <= 1 && users.hasData)
+                                      const Padding(
+                                        padding: EdgeInsets.all(16),
+                                        child: Text('ほかの登録アカウントはありません'),
+                                      ),
+                                  ],
+                                );
+                              },
+                            ),
+                ),
+              ]),
             ),
-          ]),
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
 
 class _UserTile extends StatefulWidget {
-  const _UserTile({super.key, required this.user, required this.isMe});
+  const _UserTile(
+      {super.key,
+      required this.user,
+      required this.isMe,
+      required this.canDelete});
   final StaffUser user;
+
+  /// ログイン者が管理者権限をもつか。ほかのスタッフのカードに「削除」を出すのは、このときだけ。
+  final bool canDelete;
 
   /// ログイン者本人のカード。「ログイン」の印を付ける。編集できるのはこのカードだけで、削除はできない。
   final bool isMe;
@@ -235,18 +250,23 @@ class _UserTileState extends State<_UserTile> {
                       ),
                     ),
                   ),
-                  if (a.manager && !r.large) RoleChip('管理者権限', selected: true),
+                  if (!r.large) RoleChip('管理者権限', selected: a.manager),
                 ],
               ),
               // 文字が大きいとき（中・大）は、横に並べると狭いので、下の段に置く。
-              if (a.manager && r.large)
+              if (r.large)
                 Padding(
                   padding: EdgeInsets.only(top: r.x(8)),
-                  child: RoleChip('管理者権限', selected: true),
+                  child: RoleChip('管理者権限', selected: a.manager),
                 ),
             ],
           ),
         );
+        // ほかのスタッフのカードは、管理者権限がない人には表示だけ（スワイプしない）。
+        if (!widget.isMe && !widget.canDelete) {
+          return Padding(
+              padding: EdgeInsets.only(bottom: r.y(10)), child: card);
+        }
         // 左にスワイプすると、ボタンが現れる（本人のカードは編集、ほかのカードは長押しの削除）。
         final swipe = SwipeActions(
           actions: [

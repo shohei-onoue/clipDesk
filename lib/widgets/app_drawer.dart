@@ -104,7 +104,7 @@ class AppDrawer extends StatelessWidget {
                                   size: r.x(24), color: AppColors.white),
                               'ライブラリ',
                               () => _open(context, null, '/library')),
-                          if (a.manager)
+                          if (a.approved)
                             _Tile(
                                 Icon(Icons.group_outlined,
                                     size: r.x(24), color: AppColors.white),

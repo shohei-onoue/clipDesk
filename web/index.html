@@ -22,6 +22,13 @@
     html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
     /* 背景動画（プラットフォームビュー）が画面全体のタップを奪い、Safariで入力欄にフォーカスできなくなるのを防ぐ */
     flt-platform-view, flt-platform-view *, video { pointer-events: none !important; }
+    /* 起動してすぐは白い画面にしない（色は AppColors.ink・white の標準の値） */
+    html, body { margin: 0; background: #1A1D20; }
+    /* アプリの読み込み中の画面。オープニングの動画の上に「ローディング中」を出す */
+    #boot-loading { position: fixed; inset: 0; z-index: 2147483000; background: #1A1D20; transition: opacity .3s; }
+    #boot-loading video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    #boot-loading p { position: absolute; left: 16px; right: 16px; bottom: calc(12% + env(safe-area-inset-bottom, 0px)); margin: 0; text-align: center; color: #F5F5F5; font: 700 18px/1.5 system-ui, sans-serif; text-shadow: 0 1px 6px #000; }
+    #boot-loading.done { opacity: 0; pointer-events: none; }
   </style>
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="動画編集の依頼・進捗・納品を管理するアプリです。">
@@ -41,6 +48,29 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <!-- アプリの準備ができるまでの画面。消す合図は lib/core/boot_loading.dart。 -->
+  <div id="boot-loading">
+    <video src="assets/assets/video_web.mp4" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video>
+    <p role="status">ローディング中</p>
+  </div>
+  <script>
+    (function () {
+      window.clipdeskHideLoading = function () {
+        var el = document.getElementById('boot-loading');
+        if (!el || el.classList.contains('done')) return;
+        el.classList.add('done');
+        setTimeout(function () {
+          var video = el.querySelector('video');
+          if (video) video.pause();
+          el.remove();
+        }, 300);
+      };
+      // アプリから合図が届かなくても、最初の画面が出てから10秒たったら消す。
+      window.addEventListener('flutter-first-frame', function () {
+        setTimeout(window.clipdeskHideLoading, 10000);
+      });
+    })();
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

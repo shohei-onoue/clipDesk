@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app_settings.dart';
 import 'core/boot.dart';
+import 'core/boot_loading.dart';
 import 'core/web_platform.dart';
 import 'data/push_open.dart';
 import 'data/push_service.dart';
@@ -89,6 +90,9 @@ class _ClipDeskAppState extends State<ClipDeskApp> with WidgetsBindingObserver {
     AppSettings.instance.addListener(_onSettings);
     WidgetsBinding.instance.addObserver(this);
     PushService.instance.platform.listenOpened(PushOpen.receive);
+    // オープニングは、動画の準備ができてから読み込み中の画面を消す（login_screen.dart）。
+    // ほかの画面から始まるときは、最初の画面を描いたら消す。
+    if (_initialRoute != '/') BootLoading.hideAfterFrame();
   }
 
   /// 通知をタップしてアプリに戻ってきたときも、依頼の画面を開く。
