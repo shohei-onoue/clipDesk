@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   setUp(() {
@@ -31,6 +32,31 @@ void main() {
     final b = const Brief(purpose: '採用').copyWith(otherNotes: 'BGMは明るく');
     expect(Brief.fromMap('t', b.toMap()).otherNotes, 'BGMは明るく');
     expect(Brief.fromMap('t', {}).otherNotes, isEmpty);
+  });
+
+  testWidgets('新規依頼を開き直すと回答と入力中の文章を復元する', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    Services.uidOverride = 'draft-owner';
+    addTearDown(() => Services.uidOverride = null);
+
+    const chat = MaterialApp(home: ChatScreen());
+    await tester.pumpWidget(chat);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '秋の会社紹介');
+    await tester.pump();
+    await tester.tap(find.byTooltip('回答を送信'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '入力途中の種類');
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(chat);
+    await tester.pumpAndSettle();
+
+    expect(find.text('秋の会社紹介'), findsOneWidget);
+    expect(find.text('どんな動画ですか？'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '入力途中の種類');
   });
 
   testWidgets('入力と選択で質問が進み、空回答は送信できない', (tester) async {

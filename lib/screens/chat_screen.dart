@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
@@ -7,7 +8,9 @@ import 'package:flutter/material.dart' hide Text;
 import '../core/app_colors.dart';
 import '../core/app_text.dart';
 import '../core/app_tokens.dart';
+import '../core/night_theme.dart';
 import '../core/responsive.dart';
+import '../data/request_draft_store.dart';
 import '../data/services.dart';
 import '../data/storage_service.dart';
 import '../domain/brief.dart';
@@ -58,6 +61,13 @@ class _ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
   final _msgs = <_Msg>[];
   RequestDraft? _draft;
+  RequestDraftStore? _store;
+  bool _loadingDraft = false;
+  bool _saveQueued = false;
+  bool _storageError = false;
+  bool _discarding = false;
+  final _missingAttachments = <String>[];
+
   _Step _step = _Step.title;
   bool _picking = false;
 
@@ -119,15 +129,149 @@ class _ChatScreenState extends State<ChatScreen> {
           : '編集者から確認がありました。内容を直して再送信してください。${reason == null ? '' : '\n確認事項：$reason'}');
       _enterReview();
     } else {
-      _draft = RequestDraft(requestId: Services.repo.newRequestId());
-      _say('こんにちは。いくつか質問に答えるだけで、編集者への指示書ができます。');
-      _say('依頼名（動画のタイトル）を入力してください。');
+      _startDraft();
+      if (Services.isSignedIn) {
+        _store = RequestDraftStore(Services.uid!);
+        _loadingDraft = true;
+        unawaited(_loadDraft());
+      }
     }
+  }
+
+  void _startDraft() {
+    _draft = RequestDraft(requestId: Services.repo.newRequestId());
+    _msgs.clear();
+    _missingAttachments.clear();
+    _awaitText =
+        _awaitNotes = _askMorePlatform = _addingPlatform = _fixing = false;
+    _length = _orientation = _subtitle = '';
+    _say('こんにちは。いくつか質問に答えるだけで、編集者への指示書ができます。');
+    _prompt(_Step.title);
+  }
+
+  Future<void> _loadDraft() async {
+    try {
+      final saved = await _store!.load();
+      if (!mounted || saved == null) return;
+      final restored = RequestDraft(requestId: saved['requestId'] as String)
+        ..brief = Brief.fromMap(saved['title'] as String,
+            Map<String, Object?>.from(saved['brief'] as Map))
+        ..dueDate = DateTime.tryParse(saved['dueDate'] as String? ?? '');
+      final messages = (saved['messages'] as List)
+          .map((m) => _Msg(m['mine'] as bool, m['text'] as String,
+              step: m['step'] == null
+                  ? null
+                  : _Step.values.byName(m['step'] as String)))
+          .toList();
+      final step = _Step.values.byName(saved['step'] as String);
+      final missing = List<String>.from(saved['attachments'] as List);
+      _draft = restored;
+      _msgs
+        ..clear()
+        ..addAll(messages);
+      _missingAttachments.addAll(missing);
+      _step = step;
+      _awaitText = saved['awaitText'] == true;
+      _awaitNotes = saved['awaitNotes'] == true;
+      _askMorePlatform = saved['askMorePlatform'] == true;
+      _addingPlatform = saved['addingPlatform'] == true;
+      _fixing = saved['fixing'] == true;
+      _length = saved['length'] as String? ?? '';
+      _orientation = saved['orientation'] as String? ?? '';
+      _subtitle = saved['subtitle'] as String? ?? '';
+      _input.text = saved['input'] as String? ?? '';
+    } catch (_) {
+      if (mounted) _storageError = true;
+    } finally {
+      if (mounted) setState(() => _loadingDraft = false);
+    }
+  }
+
+  Future<void> _discardDraft() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => Theme(
+        data: nightTheme,
+        child: AlertDialog(
+          title: const Text('下書きを削除しますか？'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('戻る'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('削除する'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _discarding = true);
+    try {
+      await _store!.remove(d.requestId);
+      if (!mounted) return;
+      _voice.cancel();
+      _startDraft();
+      _input.clear();
+      _storageError = false;
+    } catch (_) {
+      if (mounted) _storageError = true;
+    } finally {
+      if (mounted) setState(() => _discarding = false);
+    }
+  }
+
+  void _changeDraft(VoidCallback update) {
+    setState(update);
+    _queueSave();
+  }
+
+  // 回答を確定すると入力欄も同時に変わるため、更新後の状態をまとめて保存する。
+  void _queueSave() {
+    final store = _store;
+    if (store == null || _loadingDraft || _discarding || _saveQueued) return;
+    _saveQueued = true;
+    scheduleMicrotask(() async {
+      _saveQueued = false;
+      if (!mounted || d.submitted) return;
+      try {
+        await store.save({
+          'requestId': d.requestId,
+          'title': d.brief.title,
+          'brief': d.brief.toMap(),
+          'dueDate': d.dueDate?.toIso8601String(),
+          'step': _step.name,
+          'awaitText': _awaitText,
+          'awaitNotes': _awaitNotes,
+          'askMorePlatform': _askMorePlatform,
+          'addingPlatform': _addingPlatform,
+          'fixing': _fixing,
+          'length': _length,
+          'orientation': _orientation,
+          'subtitle': _subtitle,
+          'input': _input.text,
+          'messages': [
+            for (final m in _msgs)
+              {'mine': m.mine, 'text': m.text, 'step': m.step?.name},
+          ],
+          'attachments': [
+            ..._missingAttachments,
+            for (final file in [...d.videos, ...d.references]) file.name,
+          ],
+        });
+        if (mounted && _storageError) setState(() => _storageError = false);
+      } catch (_) {
+        if (mounted && !_storageError) setState(() => _storageError = true);
+      }
+    });
   }
 
   @override
   void initState() {
     super.initState();
+    _input.addListener(_queueSave);
     _voice.addListener(_onVoice);
   }
 
@@ -184,7 +328,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (text.isEmpty) return;
     _voice.cancel();
     if (_awaitNotes) {
-      setState(() {
+      _changeDraft(() {
         _awaitNotes = false;
         _input.clear();
         d.brief = d.brief.copyWith(otherNotes: text);
@@ -205,7 +349,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _ => false,
     };
     if (!handled) return;
-    setState(() {
+    _changeDraft(() {
       _me(text, step: _editable.contains(_step) ? _step : null);
       _input.clear();
       _awaitText = false;
@@ -294,7 +438,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (step == _Step.due) {
       final picked = await _showDatePicker();
       if (picked == null || !mounted) return;
-      setState(() {
+      _changeDraft(() {
         d.dueDate = picked;
         _msgs[index] = _Msg(true, '希望納期：${dateText(picked)}', step: _Step.due);
       });
@@ -303,7 +447,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (step == _Step.notes) {
       final notes = await _pickNotes(at);
       if (notes == null || !mounted) return;
-      setState(() {
+      _changeDraft(() {
         d.brief = d.brief.copyWith(otherNotes: notes);
         _msgs[index] = _Msg(true, _notesText(notes), step: _Step.notes);
       });
@@ -352,7 +496,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     if (value == null || value.trim().isEmpty || !mounted) return;
     final text = value.trim();
-    setState(() {
+    _changeDraft(() {
       _msgs[index] = _Msg(true, text, step: step);
       switch (step) {
         case _Step.title:
@@ -412,13 +556,13 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   /// 「その他の指示」で「指示を入力する」：入力欄（マイクでも入力できる）で答えてもらう。
-  void _notesYes() => setState(() {
+  void _notesYes() => _changeDraft(() {
         _me('指示を入力する');
         _say('指示を入力してください。入力欄の左のマイクで、音声でも入力できます。');
         _awaitNotes = true;
       });
 
-  void _notesNo() => setState(() {
+  void _notesNo() => _changeDraft(() {
         d.brief = d.brief.copyWith(otherNotes: '');
         _me(_notesText(''), step: _Step.notes);
         _next(_Step.video);
@@ -516,9 +660,12 @@ class _ChatScreenState extends State<ChatScreen> {
         throw StateError(
             '${tooBig.first.name} は大きすぎます（上限 ${kMaxFileBytes ~/ 1024 ~/ 1024}MB）');
       }
-      setState(() {
+      _changeDraft(() {
         final target = video ? d.videos : d.references;
         target.addAll(list);
+        for (final file in list) {
+          _missingAttachments.remove(file.name);
+        }
         _me('${video ? '動画' : (image ? '画像' : (bgm ? 'BGM' : '参考資料'))}を添付：${list.map((f) => f.name).join('、')}');
         if (_step == _Step.video) {
           _say('添付しました。追加するか「添付を完了」を押してください。');
@@ -628,7 +775,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _pickDate() async {
     final picked = await _showDatePicker();
     if (picked == null || !mounted) return;
-    setState(() {
+    _changeDraft(() {
       d.dueDate = picked;
       _me('希望納期：${dateText(picked)}', step: _Step.due);
       if (d.original != null) {
@@ -666,16 +813,16 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    setState(_enterReview);
+    _changeDraft(_enterReview);
     await Navigator.of(context).pushNamed('/brief', arguments: d);
-    if (!mounted) return;
-    setState(() {
+    if (!mounted || d.submitted) return;
+    _changeDraft(() {
       _say('内容を直す場合は、直したい回答をタップして選び直してください。');
     });
   }
 
   /// 「ほかにありますか？」の答え。「はい」なら選択肢を出し直し、「いいえ」なら次の質問へ。
-  void _morePlatform(bool more) => setState(() {
+  void _morePlatform(bool more) => _changeDraft(() {
         _me(more ? 'はい' : 'いいえ');
         _askMorePlatform = false;
         if (more) {
@@ -687,7 +834,7 @@ class _ChatScreenState extends State<ChatScreen> {
       });
 
   /// 「その他」「直接入力」を選んだとき：選択肢を消して、自由入力を待つ。
-  void _askFree(String label, String question) => setState(() {
+  void _askFree(String label, String question) => _changeDraft(() {
         _me(label);
         _say(question);
         _awaitText = true;
@@ -754,6 +901,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_loadingDraft || _discarding) {
+      return Scaffold(
+        backgroundColor: AppColors.ink,
+        body: Center(child: CircularProgressIndicator(color: AppColors.white)),
+      );
+    }
     final r = context.r;
     final textStep = const {
       _Step.title,
@@ -779,7 +932,24 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Stack(children: [
           Column(
             children: [
-              AppHeader(title: d.original == null ? '指示作成' : '指示書の修正'),
+              AppHeader(
+                title: d.original == null ? '指示作成' : '指示書の修正',
+                actions: [
+                  if (_store != null)
+                    ValueListenableBuilder(
+                      valueListenable: _input,
+                      builder: (context, value, _) =>
+                          _msgs.length > 2 || value.text.isNotEmpty
+                              ? IconButton(
+                                  tooltip: '下書きを削除',
+                                  onPressed: _picking ? null : _discardDraft,
+                                  icon: AppIcon(AppIcons.delete,
+                                      color: AppColors.white),
+                                )
+                              : const SizedBox.shrink(),
+                    ),
+                ],
+              ),
               Expanded(
                 child: BottomAlignedScroll(
                   alignTop: true,
@@ -795,6 +965,32 @@ class _ChatScreenState extends State<ChatScreen> {
                                     !_picking
                                 ? (at) => _editAnswer(i, at)
                                 : null),
+                      ),
+                    if (_storageError)
+                      Padding(
+                        padding: const EdgeInsets.all(AppSpace.s2),
+                        child: Text(
+                          '下書きの読み込み、または保存ができませんでした。画面を閉じる前に入力内容を控えてください。',
+                          style: AppText.dark(14),
+                        ),
+                      ),
+                    for (var index = 0;
+                        index < _missingAttachments.length;
+                        index++)
+                      ListTile(
+                        textColor: AppColors.white,
+                        iconColor: AppColors.white,
+                        title: Text(_missingAttachments[index]),
+                        subtitle: const Text('添付ファイルを再選択してください。'),
+                        trailing: IconButton(
+                          tooltip: '下書きからこの添付を除く',
+                          onPressed: _picking
+                              ? null
+                              : () => _changeDraft(
+                                    () => _missingAttachments.removeAt(index),
+                                  ),
+                          icon: const Icon(Icons.close),
+                        ),
                       ),
                     if (_picking)
                       Padding(
@@ -828,7 +1024,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             icon: const Icon(Icons.close),
                             onPressed: _picking
                                 ? null
-                                : () => setState(() {
+                                : () => _changeDraft(() {
                                       d.videos.remove(file);
                                       d.references.remove(file);
                                     }),
@@ -864,10 +1060,11 @@ class _ChatScreenState extends State<ChatScreen> {
                 onAttach: _picking || d.original != null ? null : _attachments,
                 // 添付を選んでいる間は、入力欄を「完了」ボタンにする（動画が1つ以上で押せる）。
                 attaching: _step == _Step.video || _step == _Step.review,
-                onDone:
-                    _picking || (_step == _Step.video && d.attachmentCount == 0)
-                        ? null
-                        : _complete,
+                onDone: _picking ||
+                        _missingAttachments.isNotEmpty ||
+                        (_step == _Step.video && d.attachmentCount == 0)
+                    ? null
+                    : _complete,
               ),
             ],
           ),

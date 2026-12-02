@@ -6,6 +6,7 @@ import '../core/app_colors.dart';
 import '../core/app_text.dart';
 import '../core/app_tokens.dart';
 import '../core/responsive.dart';
+import '../data/request_draft_store.dart';
 import '../data/services.dart';
 import '../data/storage_service.dart';
 import '../domain/draft.dart';
@@ -74,6 +75,14 @@ class _BriefConfirmScreenState extends State<BriefConfirmScreen> {
             if (mounted) setState(() => _progress = '$done/$total');
           },
         );
+      }
+      if (d.original == null) {
+        d.submitted = true;
+        try {
+          await RequestDraftStore(uid).remove(d.requestId);
+        } catch (error) {
+          debugPrint('送信後の下書きを削除できませんでした: $error');
+        }
       }
       if (!mounted) return;
       // 依頼が済んだら、ダッシュボード（/home）へ。戻るとメイン画面に戻る。

@@ -8,6 +8,7 @@ class RequestDraft {
 
   /// 送信の重複防止用。画面で1回だけ採番し、再試行でも同じ値を使う。
   final String requestId;
+  bool submitted = false;
   Brief brief = const Brief();
   DateTime? dueDate;
   List<UploadFile> videos = [];
