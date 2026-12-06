@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart' hide Text;
 
 import '../core/app_colors.dart';
+import '../core/desktop.dart';
 import '../core/part_colors.dart';
 import '../core/app_text.dart';
 import '../core/night_theme.dart';
@@ -58,57 +59,60 @@ class StaffAdminScreen extends StatelessWidget {
               child: Column(children: [
                 const AppHeader(title: 'スタッフ管理'),
                 Expanded(
-                  child: me == null
-                      ? Center(
-                          child: Text('ログインしてください',
-                              style: AppText.dark(14, weight: FontWeight.w400)))
-                      : !(access.data?.approved ?? false)
-                          ? Center(
-                              child: Text(access.connectionState ==
-                                      ConnectionState.waiting
-                                  ? ''
-                                  : 'この画面は登録済みのスタッフだけが使えます'))
-                          : StreamBuilder<List<StaffUser>>(
-                              stream: isManager
-                                  ? Services.repo.watchUsers()
-                                  : Services.repo.watchStaffDirectory(me),
-                              builder: (context, users) {
-                                if (users.hasError) {
-                                  return Center(
-                                      child:
-                                          Text('読み込みに失敗しました：${users.error}'));
-                                }
-                                final list = [...?users.data]..sort((a, b) {
-                                    // ログイン者を先頭にし、ほかのスタッフは名前順。
-                                    if (a.uid == me) return -1;
-                                    if (b.uid == me) return 1;
-                                    final byName = a.name.compareTo(b.name);
-                                    return byName == 0
-                                        ? a.uid.compareTo(b.uid)
-                                        : byName;
-                                  });
-                                return ListView(
-                                  padding: EdgeInsets.fromLTRB(
-                                      r.x(10), r.x(10), r.x(10), r.x(88)),
-                                  children: [
-                                    // 登録待ちの招待は、管理者権限がある人だけ（ルールでも読めない）。
-                                    if (isManager) const _PendingInvites(),
-                                    for (final u in list)
-                                      // 一覧が入れ替わっても、長押し中の削除が別の人に移らないようにする。
-                                      _UserTile(
-                                          key: ValueKey(u.uid),
-                                          user: u,
-                                          isMe: u.uid == me,
-                                          canDelete: isManager),
-                                    if (list.length <= 1 && users.hasData)
-                                      const Padding(
-                                        padding: EdgeInsets.all(16),
-                                        child: Text('ほかの登録アカウントはありません'),
-                                      ),
-                                  ],
-                                );
-                              },
-                            ),
+                  child: DesktopBody(
+                    child: me == null
+                        ? Center(
+                            child: Text('ログインしてください',
+                                style:
+                                    AppText.dark(14, weight: FontWeight.w400)))
+                        : !(access.data?.approved ?? false)
+                            ? Center(
+                                child: Text(access.connectionState ==
+                                        ConnectionState.waiting
+                                    ? ''
+                                    : 'この画面は登録済みのスタッフだけが使えます'))
+                            : StreamBuilder<List<StaffUser>>(
+                                stream: isManager || !Services.migratedBackend
+                                    ? Services.repo.watchUsers()
+                                    : Services.repo.watchStaffDirectory(me),
+                                builder: (context, users) {
+                                  if (users.hasError) {
+                                    return Center(
+                                        child:
+                                            Text('読み込みに失敗しました：${users.error}'));
+                                  }
+                                  final list = [...?users.data]..sort((a, b) {
+                                      // ログイン者を先頭にし、ほかのスタッフは名前順。
+                                      if (a.uid == me) return -1;
+                                      if (b.uid == me) return 1;
+                                      final byName = a.name.compareTo(b.name);
+                                      return byName == 0
+                                          ? a.uid.compareTo(b.uid)
+                                          : byName;
+                                    });
+                                  return ListView(
+                                    padding: EdgeInsets.fromLTRB(
+                                        r.x(10), r.x(10), r.x(10), r.x(88)),
+                                    children: [
+                                      // 登録待ちの招待は、管理者権限がある人だけ（ルールでも読めない）。
+                                      if (isManager) const _PendingInvites(),
+                                      for (final u in list)
+                                        // 一覧が入れ替わっても、長押し中の削除が別の人に移らないようにする。
+                                        _UserTile(
+                                            key: ValueKey(u.uid),
+                                            user: u,
+                                            isMe: u.uid == me,
+                                            canDelete: isManager),
+                                      if (list.length <= 1 && users.hasData)
+                                        const Padding(
+                                          padding: EdgeInsets.all(16),
+                                          child: Text('ほかの登録アカウントはありません'),
+                                        ),
+                                    ],
+                                  );
+                                },
+                              ),
+                  ),
                 ),
               ]),
             ),

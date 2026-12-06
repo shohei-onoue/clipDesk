@@ -6,6 +6,7 @@ import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/material.dart' hide Text;
 
 import '../core/app_colors.dart';
+import '../core/desktop.dart';
 import '../core/app_text.dart';
 import '../core/app_tokens.dart';
 import '../core/night_theme.dart';
@@ -952,120 +953,134 @@ class _ChatScreenState extends State<ChatScreen> {
                 ],
               ),
               Expanded(
-                child: BottomAlignedScroll(
-                  alignTop: true,
-                  latestOnTop: true,
-                  controller: _scroll,
-                  children: [
-                    for (var i = 0; i < _msgs.length; i++)
-                      KeyedSubtree(
-                        key: i == lastQuestion ? _latestKey : null,
-                        child: _ChatBubble(_msgs[i],
-                            onTap: _msgs[i].mine &&
-                                    _msgs[i].step != null &&
-                                    !_picking
-                                ? (at) => _editAnswer(i, at)
-                                : null),
+                child: DesktopBody(
+                  maxWidth: 820,
+                  child: Column(children: [
+                    Expanded(
+                      child: BottomAlignedScroll(
+                        alignTop: true,
+                        latestOnTop: true,
+                        controller: _scroll,
+                        children: [
+                          for (var i = 0; i < _msgs.length; i++)
+                            KeyedSubtree(
+                              key: i == lastQuestion ? _latestKey : null,
+                              child: _ChatBubble(_msgs[i],
+                                  onTap: _msgs[i].mine &&
+                                          _msgs[i].step != null &&
+                                          !_picking
+                                      ? (at) => _editAnswer(i, at)
+                                      : null),
+                            ),
+                          if (_storageError)
+                            Padding(
+                              padding: const EdgeInsets.all(AppSpace.s2),
+                              child: Text(
+                                '下書きの読み込み、または保存ができませんでした。画面を閉じる前に入力内容を控えてください。',
+                                style: AppText.dark(14),
+                              ),
+                            ),
+                          for (var index = 0;
+                              index < _missingAttachments.length;
+                              index++)
+                            ListTile(
+                              textColor: AppColors.white,
+                              iconColor: AppColors.white,
+                              title: Text(_missingAttachments[index]),
+                              subtitle: const Text('添付ファイルを再選択してください。'),
+                              trailing: IconButton(
+                                tooltip: '下書きからこの添付を除く',
+                                onPressed: _picking
+                                    ? null
+                                    : () => _changeDraft(
+                                          () => _missingAttachments
+                                              .removeAt(index),
+                                        ),
+                                icon: const Icon(Icons.close),
+                              ),
+                            ),
+                          if (_picking)
+                            Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Text('添付ファイルを読み込んでいます…',
+                                  style: AppText.dark(14,
+                                      weight: FontWeight.w400)),
+                            ),
+                          if (d.original == null)
+                            for (final file in [...d.videos, ...d.references])
+                              ListTile(
+                                dense: true,
+                                tileColor: AppColors.gray,
+                                textColor: AppColors.white,
+                                iconColor: AppColors.white,
+                                shape: RoundedRectangleBorder(
+                                    side: BorderSide(
+                                        color: AppColors.white
+                                            .withValues(alpha: 0.16)),
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.lg)),
+                                leading: d.videos.contains(file)
+                                    ? const Icon(Icons.videocam_outlined)
+                                    : AppIcon(AppIcons.attachFile,
+                                        size: 24, color: AppColors.white),
+                                title: Text(file.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis),
+                                subtitle: Text(
+                                    '${(file.size / 1024 / 1024).toStringAsFixed(1)} MB'),
+                                trailing: IconButton(
+                                  tooltip: '添付を削除',
+                                  icon: const Icon(Icons.close),
+                                  onPressed: _picking
+                                      ? null
+                                      : () => _changeDraft(() {
+                                            d.videos.remove(file);
+                                            d.references.remove(file);
+                                          }),
+                                ),
+                              ),
+                          if (options.isNotEmpty)
+                            Padding(
+                              padding: EdgeInsets.only(bottom: r.y(10)),
+                              // 選択肢は、ユーザー側（右）に縦に並べる。
+                              // 幅は、いちばん長い選択肢にそろえる。
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: IntrinsicWidth(
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        for (var i = 0;
+                                            i < options.length;
+                                            i++) ...[
+                                          if (i > 0) SizedBox(height: r.y(8)),
+                                          options[i],
+                                        ],
+                                      ]),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                    if (_storageError)
-                      Padding(
-                        padding: const EdgeInsets.all(AppSpace.s2),
-                        child: Text(
-                          '下書きの読み込み、または保存ができませんでした。画面を閉じる前に入力内容を控えてください。',
-                          style: AppText.dark(14),
-                        ),
-                      ),
-                    for (var index = 0;
-                        index < _missingAttachments.length;
-                        index++)
-                      ListTile(
-                        textColor: AppColors.white,
-                        iconColor: AppColors.white,
-                        title: Text(_missingAttachments[index]),
-                        subtitle: const Text('添付ファイルを再選択してください。'),
-                        trailing: IconButton(
-                          tooltip: '下書きからこの添付を除く',
-                          onPressed: _picking
-                              ? null
-                              : () => _changeDraft(
-                                    () => _missingAttachments.removeAt(index),
-                                  ),
-                          icon: const Icon(Icons.close),
-                        ),
-                      ),
-                    if (_picking)
-                      Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text('添付ファイルを読み込んでいます…',
-                            style: AppText.dark(14, weight: FontWeight.w400)),
-                      ),
-                    if (d.original == null)
-                      for (final file in [...d.videos, ...d.references])
-                        ListTile(
-                          dense: true,
-                          tileColor: AppColors.gray,
-                          textColor: AppColors.white,
-                          iconColor: AppColors.white,
-                          shape: RoundedRectangleBorder(
-                              side: BorderSide(
-                                  color:
-                                      AppColors.white.withValues(alpha: 0.16)),
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.lg)),
-                          leading: d.videos.contains(file)
-                              ? const Icon(Icons.videocam_outlined)
-                              : AppIcon(AppIcons.attachFile,
-                                  size: 24, color: AppColors.white),
-                          title: Text(file.name,
-                              maxLines: 2, overflow: TextOverflow.ellipsis),
-                          subtitle: Text(
-                              '${(file.size / 1024 / 1024).toStringAsFixed(1)} MB'),
-                          trailing: IconButton(
-                            tooltip: '添付を削除',
-                            icon: const Icon(Icons.close),
-                            onPressed: _picking
-                                ? null
-                                : () => _changeDraft(() {
-                                      d.videos.remove(file);
-                                      d.references.remove(file);
-                                    }),
-                          ),
-                        ),
-                    if (options.isNotEmpty)
-                      Padding(
-                        padding: EdgeInsets.only(bottom: r.y(10)),
-                        // 選択肢は、ユーザー側（右）に縦に並べる。
-                        // 幅は、いちばん長い選択肢にそろえる。
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: IntrinsicWidth(
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  for (var i = 0; i < options.length; i++) ...[
-                                    if (i > 0) SizedBox(height: r.y(8)),
-                                    options[i],
-                                  ],
-                                ]),
-                          ),
-                        ),
-                      ),
-                  ],
+                    ),
+                    _InputBar(
+                      controller: _input,
+                      enabled: freeInput && !(_askMorePlatform && !_awaitText),
+                      onSend: _send,
+                      voice: voiceMode ? _voice : null,
+                      onAttach:
+                          _picking || d.original != null ? null : _attachments,
+                      // 添付を選んでいる間は、入力欄を「完了」ボタンにする（動画が1つ以上で押せる）。
+                      attaching: _step == _Step.video || _step == _Step.review,
+                      onDone: _picking ||
+                              _missingAttachments.isNotEmpty ||
+                              (_step == _Step.video && d.attachmentCount == 0)
+                          ? null
+                          : _complete,
+                    ),
+                  ]),
                 ),
-              ),
-              _InputBar(
-                controller: _input,
-                enabled: freeInput && !(_askMorePlatform && !_awaitText),
-                onSend: _send,
-                voice: voiceMode ? _voice : null,
-                onAttach: _picking || d.original != null ? null : _attachments,
-                // 添付を選んでいる間は、入力欄を「完了」ボタンにする（動画が1つ以上で押せる）。
-                attaching: _step == _Step.video || _step == _Step.review,
-                onDone: _picking ||
-                        _missingAttachments.isNotEmpty ||
-                        (_step == _Step.video && d.attachmentCount == 0)
-                    ? null
-                    : _complete,
               ),
             ],
           ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
+import '../core/desktop.dart';
 import '../core/responsive.dart';
 import 'app_icon.dart';
 
@@ -56,6 +57,8 @@ class AppBottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // パソコン向けの枠では、同じ入口がサイドバーにある。
+    if (DesktopScope.of(context)) return const SizedBox.shrink();
     final r = context.r;
     return SafeArea(
       top: false,

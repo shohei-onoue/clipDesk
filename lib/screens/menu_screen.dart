@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Text;
 
 import '../core/app_colors.dart';
+import '../core/desktop.dart';
 import '../core/app_text.dart';
 import '../core/responsive.dart';
 import '../data/services.dart';
@@ -35,6 +36,7 @@ class MenuScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = context.r;
+    final desktop = DesktopScope.of(context);
     return Scaffold(
       // Figma：背景・アプリバーとも #1A1D20（AppColors.ink）。
       backgroundColor: AppColors.ink,
@@ -51,7 +53,8 @@ class MenuScreen extends StatelessWidget {
             // 新しい版が公開されているときだけ、「更新」ボタンを出す（メイン画面だけ）。
             const UpdateNotice(),
             // 未読の通知があるときだけ、アプリバーの下に通知アイコンを出す。
-            const NotificationBell(),
+            // パソコン向けの枠では、トップバーに通知アイコンがある。
+            if (!desktop) const NotificationBell(),
             Expanded(
               child: RoleBuilder(
                 dark: true,
@@ -125,10 +128,23 @@ class MenuScreen extends StatelessWidget {
                                 children: [
                                   // スマホへの通知の案内（まだ許可を聞いていない端末だけ）。
                                   const PushNotice(),
-                                  for (var i = 0; i < cards.length; i++) ...[
-                                    if (i > 0) SizedBox(height: r.y(40)),
-                                    cards[i],
-                                  ],
+                                  // パソコン向けの枠の中：カードを2列に並べる。
+                                  if (desktop)
+                                    ConstrainedBox(
+                                      constraints:
+                                          const BoxConstraints(maxWidth: 820),
+                                      child: Wrap(
+                                        alignment: WrapAlignment.center,
+                                        spacing: 24,
+                                        runSpacing: 24,
+                                        children: cards,
+                                      ),
+                                    )
+                                  else
+                                    for (var i = 0; i < cards.length; i++) ...[
+                                      if (i > 0) SizedBox(height: r.y(40)),
+                                      cards[i],
+                                    ],
                                 ],
                               ),
                             ),

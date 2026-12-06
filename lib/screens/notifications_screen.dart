@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
+import '../core/desktop.dart';
 import '../core/part_colors.dart';
 import '../domain/video_request.dart';
 import '../core/responsive.dart';
@@ -36,43 +37,45 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         child: Column(children: [
           const AppHeader(title: '通知'),
           Expanded(
-            child: RoleBuilder(
-              dark: true,
-              builder: (context, uid, role) => UnreadBuilder(
-                uid: uid,
-                role: role,
-                builder: (context, list, unread) {
-                  final unreadIds = {for (final n in unread) n.id};
-                  return ListView(
-                    padding: EdgeInsets.all(r.x(10)),
-                    children: [
-                      if (list.isEmpty) emptyTextDark(context, '通知はありません'),
-                      for (final n in list)
-                        Padding(
-                          padding: EdgeInsets.only(bottom: r.y(8)),
-                          child: NoticeCard(
-                            caption: dateText(n.createdAt),
-                            text: notificationTitle(n.message),
-                            // 既読は枠とベルを暗くして、新着と区別する（新着は語句【新着】も付く）。
-                            borderColor: unreadIds.contains(n.id)
-                                ? AppColors.amber
-                                : AppColors.white.withValues(alpha: 0.16),
-                            bellColor: unreadIds.contains(n.id)
-                                ? PartColors.unreadBell
-                                : AppColors.white.withValues(alpha: 0.7),
-                            onTap: () {
-                              // 通知の内容の画面へ移ると、既読にする。
-                              Services.repo.markNotificationRead(uid, n.id);
-                              // 取り消された依頼は削除済みで、詳細を開けない。
-                              if (n.type != NotificationType.cancelled) {
-                                openRequest(context, n.requestId);
-                              }
-                            },
+            child: DesktopBody(
+              child: RoleBuilder(
+                dark: true,
+                builder: (context, uid, role) => UnreadBuilder(
+                  uid: uid,
+                  role: role,
+                  builder: (context, list, unread) {
+                    final unreadIds = {for (final n in unread) n.id};
+                    return ListView(
+                      padding: EdgeInsets.all(r.x(10)),
+                      children: [
+                        if (list.isEmpty) emptyTextDark(context, '通知はありません'),
+                        for (final n in list)
+                          Padding(
+                            padding: EdgeInsets.only(bottom: r.y(8)),
+                            child: NoticeCard(
+                              caption: dateText(n.createdAt),
+                              text: notificationTitle(n.message),
+                              // 既読は枠とベルを暗くして、新着と区別する（新着は語句【新着】も付く）。
+                              borderColor: unreadIds.contains(n.id)
+                                  ? AppColors.amber
+                                  : AppColors.white.withValues(alpha: 0.16),
+                              bellColor: unreadIds.contains(n.id)
+                                  ? PartColors.unreadBell
+                                  : AppColors.white.withValues(alpha: 0.7),
+                              onTap: () {
+                                // 通知の内容の画面へ移ると、既読にする。
+                                Services.repo.markNotificationRead(uid, n.id);
+                                // 取り消された依頼は削除済みで、詳細を開けない。
+                                if (n.type != NotificationType.cancelled) {
+                                  openRequest(context, n.requestId);
+                                }
+                              },
+                            ),
                           ),
-                        ),
-                    ],
-                  );
-                },
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ),

@@ -300,11 +300,8 @@ class AppSettings extends ChangeNotifier {
     if (uid == null) return false;
     try {
       // 通信できないと書き込みは終わらないので、時間で区切って失敗を知らせる。
-      await _db
-          .collection('users')
-          .doc(uid)
-          .set({'settings': toMap()}, SetOptions(merge: true))
-          .timeout(saveLimit);
+      await _db.collection('users').doc(uid).set(
+          {'settings': toMap()}, SetOptions(merge: true)).timeout(saveLimit);
       _unsaved = false;
       notifyListeners();
       return true;

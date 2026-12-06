@@ -7,8 +7,11 @@ class Services {
   Services._();
 
   static RequestRepository? _repo;
+  // 概要・名簿の移行と担当引き継ぎ関数の公開後に有効化する。
+  static const migratedBackend = bool.fromEnvironment('CLIPDESK_MIGRATED_BACKEND');
+
   static RequestRepository get repo =>
-      _repo ??= RequestRepository(useRequestSummaries: true);
+      _repo ??= RequestRepository(useRequestSummaries: migratedBackend);
   static set repo(RequestRepository v) => _repo = v;
 
   /// テスト用：ログイン中のユーザーIDを差し替える（Firebase なしで画面を開くため）。

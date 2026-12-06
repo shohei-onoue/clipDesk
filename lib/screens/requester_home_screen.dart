@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Text;
 
 import '../core/app_colors.dart';
+import '../core/desktop.dart';
 import '../core/part_colors.dart';
 import '../core/app_text.dart';
 import '../core/responsive.dart';
@@ -48,6 +49,8 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final r = context.r;
+    // パソコン向けの枠の中：タブは左寄せ、カードは窓の幅に合わせて何列も並べる。
+    final desktop = DesktopScope.of(context);
     return Scaffold(
       backgroundColor: AppColors.ink,
       drawer: const AppDrawer(),
@@ -67,13 +70,20 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                   builder: (context, access) => Column(
                     children: [
                       // タブは、データを取っている間も消さない。
-                      TopTabs(
-                        items: [
-                          for (final t in DashboardTab.values) t.label,
-                        ],
-                        active: _tab.index,
-                        onSelect: (i) =>
-                            setState(() => _tab = DashboardTab.values[i]),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                              maxWidth: desktop ? 480 : double.infinity),
+                          child: TopTabs(
+                            items: [
+                              for (final t in DashboardTab.values) t.label,
+                            ],
+                            active: _tab.index,
+                            onSelect: (i) =>
+                                setState(() => _tab = DashboardTab.values[i]),
+                          ),
+                        ),
                       ),
                       Expanded(
                         child: StreamBuilder<List<VideoRequest>>(
@@ -109,25 +119,44 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                                 : Align(
                                     alignment: Alignment.topCenter,
                                     child: ConstrainedBox(
-                                      constraints:
-                                          BoxConstraints(maxWidth: r.x(393)),
+                                      constraints: BoxConstraints(
+                                          maxWidth: desktop
+                                              ? DesktopLayout.contentMaxWidth
+                                              : r.x(393)),
                                       child: GridView.builder(
-                                        padding: EdgeInsets.fromLTRB(
-                                            r.x(14), r.x(16), r.x(14), r.x(16)),
+                                        padding: desktop
+                                            ? const EdgeInsets.all(
+                                                DesktopLayout.pagePadding)
+                                            : EdgeInsets.fromLTRB(r.x(14),
+                                                r.x(16), r.x(14), r.x(16)),
                                         // 文字が大きいときは、カードの文字が入るよう高さを広げる。
                                         // 「中」「大」は幅が足りないので、1列の全幅にする（A案）。
-                                        gridDelegate:
-                                            SliverGridDelegateWithFixedCrossAxisCount(
-                                          crossAxisCount: r.large ? 1 : 2,
-                                          crossAxisSpacing: r.x(17),
-                                          mainAxisSpacing: r.x(29),
-                                          // ふりがなのときは、行が高くなる分も広げる。
-                                          mainAxisExtent: r.x(330) +
-                                              r.x(140) * (r.textScale - 1) +
-                                              (r.ruby
-                                                  ? r.x(45) * r.textScale
-                                                  : 0),
-                                        ),
+                                        gridDelegate: desktop
+                                            // カードの幅は220まで。窓が広いほど列が増える。
+                                            ? SliverGridDelegateWithMaxCrossAxisExtent(
+                                                maxCrossAxisExtent:
+                                                    r.large ? 400 : 220,
+                                                crossAxisSpacing: 20,
+                                                mainAxisSpacing: 29,
+                                                mainAxisExtent: r.x(330) +
+                                                    r.x(140) *
+                                                        (r.textScale - 1) +
+                                                    (r.ruby
+                                                        ? r.x(45) * r.textScale
+                                                        : 0),
+                                              )
+                                            : SliverGridDelegateWithFixedCrossAxisCount(
+                                                crossAxisCount: r.large ? 1 : 2,
+                                                crossAxisSpacing: r.x(17),
+                                                mainAxisSpacing: r.x(29),
+                                                // ふりがなのときは、行が高くなる分も広げる。
+                                                mainAxisExtent: r.x(330) +
+                                                    r.x(140) *
+                                                        (r.textScale - 1) +
+                                                    (r.ruby
+                                                        ? r.x(45) * r.textScale
+                                                        : 0),
+                                              ),
                                         itemCount: list.length,
                                         itemBuilder: (context, i) {
                                           final q = list[i];

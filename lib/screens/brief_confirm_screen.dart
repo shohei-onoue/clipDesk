@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart' hide Text;
 
 import '../core/app_colors.dart';
+import '../core/desktop.dart';
 import '../core/app_text.dart';
 import '../core/app_tokens.dart';
 import '../core/responsive.dart';
@@ -183,134 +184,142 @@ class _BriefConfirmScreenState extends State<BriefConfirmScreen> {
           children: [
             const AppHeader(title: '依頼内容'),
             Expanded(
-              child: ListView(
-                padding:
-                    EdgeInsets.fromLTRB(r.x(14), r.x(16), r.x(14), r.x(16)),
-                children: [
-                  NoticeBar(d.original != null
-                      ? '内容を確認して、「再送信する」を押してください。'
-                      : '内容と添付ファイルを確認して、「依頼する」を押してください。'),
-                  SizedBox(height: r.x(16)),
-                  Text(b.title.isEmpty ? '（題名なし）' : b.title,
-                      style: AppText.dark(r.x(20), height: 1.5)),
-                  SizedBox(height: r.x(10)),
-                  DetailCard(
-                      speech: [
-                        'タイトル、${b.title.isEmpty ? '題名なし' : b.title}',
-                        '納期、${dateText(d.dueDate)}',
-                        '長さ、$length',
-                        '担当、未定',
-                        '用途、${b.platform.isEmpty ? '未設定' : b.platform}',
-                      ].join('。'),
-                      children: [
-                        InfoRow('納期', dateText(d.dueDate)),
-                        InfoRow('長さ', length),
-                        const InfoRow('担当', '未定'),
-                        InfoRow('用途', b.platform.isEmpty ? '未設定' : b.platform),
+              child: DesktopBody(
+                child: ListView(
+                  padding:
+                      EdgeInsets.fromLTRB(r.x(14), r.x(16), r.x(14), r.x(16)),
+                  children: [
+                    NoticeBar(d.original != null
+                        ? '内容を確認して、「再送信する」を押してください。'
+                        : '内容と添付ファイルを確認して、「依頼する」を押してください。'),
+                    SizedBox(height: r.x(16)),
+                    Text(b.title.isEmpty ? '（題名なし）' : b.title,
+                        style: AppText.dark(r.x(20), height: 1.5)),
+                    SizedBox(height: r.x(10)),
+                    DetailCard(
+                        speech: [
+                          'タイトル、${b.title.isEmpty ? '題名なし' : b.title}',
+                          '納期、${dateText(d.dueDate)}',
+                          '長さ、$length',
+                          '担当、未定',
+                          '用途、${b.platform.isEmpty ? '未設定' : b.platform}',
+                        ].join('。'),
+                        children: [
+                          InfoRow('納期', dateText(d.dueDate)),
+                          InfoRow('長さ', length),
+                          const InfoRow('担当', '未定'),
+                          InfoRow(
+                              '用途', b.platform.isEmpty ? '未設定' : b.platform),
+                        ]),
+                    if (errors.isNotEmpty) ...[
+                      SizedBox(height: r.x(12)),
+                      DetailCard(children: [
+                        Text('要確認：次の項目を直してください', style: AppText.dark(r.x(14))),
+                        for (final e in errors.values) DetailRow('・', e),
                       ]),
-                  if (errors.isNotEmpty) ...[
+                    ],
+                    SizedBox(height: r.x(12)),
+                    DetailCard(
+                        speech: [
+                          '指示書',
+                          if (b.videoType.isNotEmpty) '動画の種類、${b.videoType}',
+                          if (b.platform.isNotEmpty) '投稿先、${b.platform}',
+                          if (b.audience.isNotEmpty) '視聴者、${b.audience}',
+                          '目的、${b.purpose}',
+                          if (b.structure.isNotEmpty) '構成、${b.structure}',
+                          for (final line in _delivery(b.deliveryTerms))
+                            line.replaceFirst('：', '、'),
+                          if (b.otherNotes.isNotEmpty) 'その他指示、${b.otherNotes}',
+                          for (var i = 0; i < b.scenes.length; i++)
+                            '場面${i + 1}、${b.scenes[i].title}。${b.scenes[i].instruction}',
+                        ].join('。'),
+                        children: [
+                          Text('指示書', style: AppText.dark(r.x(16))),
+                          if (b.videoType.isNotEmpty)
+                            DetailRow('動画の種類', b.videoType),
+                          if (b.platform.isNotEmpty)
+                            DetailRow('投稿先', b.platform),
+                          if (b.audience.isNotEmpty)
+                            DetailRow('視聴者', b.audience),
+                          DetailRow('目的', b.purpose),
+                          if (b.structure.isNotEmpty)
+                            DetailRow('構成', b.structure),
+                          for (final line in _delivery(b.deliveryTerms))
+                            DetailRow(
+                                line.split('：').first,
+                                line.contains('：')
+                                    ? line.split('：').skip(1).join('：')
+                                    : ''),
+                          if (b.otherNotes.isNotEmpty)
+                            DetailRow('その他指示', b.otherNotes),
+                          for (var i = 0; i < b.scenes.length; i++)
+                            DetailRow('場面${i + 1}',
+                                '${b.scenes[i].title}\n${b.scenes[i].instruction}'),
+                        ]),
                     SizedBox(height: r.x(12)),
                     DetailCard(children: [
-                      Text('要確認：次の項目を直してください', style: AppText.dark(r.x(14))),
-                      for (final e in errors.values) DetailRow('・', e),
+                      Text('添付ファイル（${files.length}件）',
+                          style: AppText.dark(r.x(16))),
+                      if (files.isEmpty)
+                        Padding(
+                          padding: EdgeInsets.only(top: r.x(6)),
+                          child: Text('添付はありません',
+                              style: AppText.dark(r.x(14),
+                                  weight: FontWeight.w400)),
+                        ),
+                      for (final f in files)
+                        _AttachmentTile(
+                            name: f.name,
+                            size: f.size,
+                            video: f.video,
+                            file: f.file,
+                            path: f.path),
+                      if (d.original != null)
+                        Padding(
+                          padding: EdgeInsets.only(top: r.x(6)),
+                          child: Text('再送信では添付は変わりません',
+                              style: AppText.dark(r.x(12),
+                                  weight: FontWeight.w400,
+                                  color:
+                                      AppColors.white.withValues(alpha: 0.7))),
+                        ),
                     ]),
-                  ],
-                  SizedBox(height: r.x(12)),
-                  DetailCard(
-                      speech: [
-                        '指示書',
-                        if (b.videoType.isNotEmpty) '動画の種類、${b.videoType}',
-                        if (b.platform.isNotEmpty) '投稿先、${b.platform}',
-                        if (b.audience.isNotEmpty) '視聴者、${b.audience}',
-                        '目的、${b.purpose}',
-                        if (b.structure.isNotEmpty) '構成、${b.structure}',
-                        for (final line in _delivery(b.deliveryTerms))
-                          line.replaceFirst('：', '、'),
-                        if (b.otherNotes.isNotEmpty) 'その他指示、${b.otherNotes}',
-                        for (var i = 0; i < b.scenes.length; i++)
-                          '場面${i + 1}、${b.scenes[i].title}。${b.scenes[i].instruction}',
-                      ].join('。'),
-                      children: [
-                        Text('指示書', style: AppText.dark(r.x(16))),
-                        if (b.videoType.isNotEmpty)
-                          DetailRow('動画の種類', b.videoType),
-                        if (b.platform.isNotEmpty) DetailRow('投稿先', b.platform),
-                        if (b.audience.isNotEmpty) DetailRow('視聴者', b.audience),
-                        DetailRow('目的', b.purpose),
-                        if (b.structure.isNotEmpty)
-                          DetailRow('構成', b.structure),
-                        for (final line in _delivery(b.deliveryTerms))
-                          DetailRow(
-                              line.split('：').first,
-                              line.contains('：')
-                                  ? line.split('：').skip(1).join('：')
-                                  : ''),
-                        if (b.otherNotes.isNotEmpty)
-                          DetailRow('その他指示', b.otherNotes),
-                        for (var i = 0; i < b.scenes.length; i++)
-                          DetailRow('場面${i + 1}',
-                              '${b.scenes[i].title}\n${b.scenes[i].instruction}'),
+                    if (_error != null) ...[
+                      SizedBox(height: r.x(12)),
+                      DetailCard(children: [
+                        Text(_error!,
+                            style: AppText.dark(r.x(14),
+                                weight: FontWeight.w400, height: 1.5)),
                       ]),
-                  SizedBox(height: r.x(12)),
-                  DetailCard(children: [
-                    Text('添付ファイル（${files.length}件）',
-                        style: AppText.dark(r.x(16))),
-                    if (files.isEmpty)
-                      Padding(
-                        padding: EdgeInsets.only(top: r.x(6)),
-                        child: Text('添付はありません',
-                            style:
-                                AppText.dark(r.x(14), weight: FontWeight.w400)),
-                      ),
-                    for (final f in files)
-                      _AttachmentTile(
-                          name: f.name,
-                          size: f.size,
-                          video: f.video,
-                          file: f.file,
-                          path: f.path),
-                    if (d.original != null)
-                      Padding(
-                        padding: EdgeInsets.only(top: r.x(6)),
-                        child: Text('再送信では添付は変わりません',
-                            style: AppText.dark(r.x(12),
-                                weight: FontWeight.w400,
-                                color: AppColors.white.withValues(alpha: 0.7))),
-                      ),
-                  ]),
-                  if (_error != null) ...[
-                    SizedBox(height: r.x(12)),
-                    DetailCard(children: [
-                      Text(_error!,
-                          style: AppText.dark(r.x(14),
-                              weight: FontWeight.w400, height: 1.5)),
-                    ]),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(r.x(14), r.x(8), r.x(14), r.x(12)),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: DetailButton('修正する', AppColors.white, false,
-                        () => Navigator.of(context).pop(),
-                        disabled: _sending),
-                  ),
-                  SizedBox(width: r.x(10)),
-                  Expanded(
-                    child: DetailButton(
-                      _sending
-                          ? (_progress.isEmpty ? '送信中…' : '送信中 $_progress')
-                          : (d.original != null ? '再送信する' : '依頼する'),
-                      AppColors.blue,
-                      false,
-                      () => _submit(d),
-                      disabled: _sending || errors.isNotEmpty,
+            DesktopBody(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(r.x(14), r.x(8), r.x(14), r.x(12)),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: DetailButton('修正する', AppColors.white, false,
+                          () => Navigator.of(context).pop(),
+                          disabled: _sending),
                     ),
-                  ),
-                ],
+                    SizedBox(width: r.x(10)),
+                    Expanded(
+                      child: DetailButton(
+                        _sending
+                            ? (_progress.isEmpty ? '送信中…' : '送信中 $_progress')
+                            : (d.original != null ? '再送信する' : '依頼する'),
+                        AppColors.blue,
+                        false,
+                        () => _submit(d),
+                        disabled: _sending || errors.isNotEmpty,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

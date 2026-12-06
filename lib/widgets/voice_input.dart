@@ -15,8 +15,7 @@ const voiceUnavailableNotice =
     'エラー：このブラウザ・端末では音声入力が使えません。マイクの許可を確認するか、文字で入力してください';
 const voiceFailedNotice = 'エラー：音声を聞き取れませんでした。もう一度マイクを押してください';
 const voiceSilentNotice = 'エラー：音声が聞こえませんでした。もう一度マイクを押してください';
-const voiceNotStartedNotice =
-    'エラー：マイクを開始できませんでした。マイクの許可を確認して、もう一度マイクを押してください';
+const voiceNotStartedNotice = 'エラー：マイクを開始できませんでした。マイクの許可を確認して、もう一度マイクを押してください';
 
 /// 音声認識のエラーの種類に合った、次の操作の案内。
 String voiceErrorNotice(String code) => switch (code) {

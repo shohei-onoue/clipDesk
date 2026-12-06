@@ -4,6 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 build=$(date +%Y%m%d%H%M)
-flutter build web --release --build-number="$build" --dart-define=BUILD_NUMBER="$build"
+flutter build web --release --build-number="$build" --dart-define=BUILD_NUMBER="$build" \
+  --dart-define=CLIPDESK_MIGRATED_BACKEND="${CLIPDESK_MIGRATED_BACKEND:-false}"
 firebase deploy --only hosting
 echo "公開したビルド番号: $build"

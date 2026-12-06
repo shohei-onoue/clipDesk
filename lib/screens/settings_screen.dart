@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart' hide Text;
 
 import '../core/app_colors.dart';
+import '../core/desktop.dart';
 import '../core/part_colors.dart';
 import '../core/app_settings.dart';
 import '../core/app_text.dart';
@@ -36,110 +37,114 @@ class SettingsScreen extends StatelessWidget {
             children: [
               const AppHeader(title: '設定'),
               Expanded(
-                child: ListView(
-                  padding:
-                      EdgeInsets.fromLTRB(r.x(14), r.x(14), r.x(14), r.x(24)),
-                  children: [
-                    _Section(
-                      title: '文字の大きさ',
-                      child: Column(children: [
-                        Row(children: [
-                          for (final level in TextSizeLevel.values) ...[
-                            if (level != TextSizeLevel.small)
-                              SizedBox(width: r.x(8)),
-                            Expanded(
-                              child: _Choice(
-                                scale: level.scale,
-                                selected: s.textSize == level,
-                                onTap: () => s.setTextSize(level),
+                child: DesktopBody(
+                  child: ListView(
+                    padding:
+                        EdgeInsets.fromLTRB(r.x(14), r.x(14), r.x(14), r.x(24)),
+                    children: [
+                      _Section(
+                        title: '文字の大きさ',
+                        child: Column(children: [
+                          Row(children: [
+                            for (final level in TextSizeLevel.values) ...[
+                              if (level != TextSizeLevel.small)
+                                SizedBox(width: r.x(8)),
+                              Expanded(
+                                child: _Choice(
+                                  scale: level.scale,
+                                  selected: s.textSize == level,
+                                  onTap: () => s.setTextSize(level),
+                                ),
                               ),
+                            ],
+                          ]),
+                          SizedBox(height: r.x(12)),
+                          _Preview(),
+                        ]),
+                      ),
+                      SizedBox(height: r.x(16)),
+                      _Section(
+                        title: '色の組み合わせ',
+                        child: Column(children: [
+                          for (final p in AppPalette.values) ...[
+                            _PaletteTile(
+                              palette: p,
+                              selected: s.palette == p,
+                              onTap: () => s.setPalette(p),
                             ),
+                            if (p != AppPalette.values.last)
+                              SizedBox(height: r.x(8)),
                           ],
                         ]),
-                        SizedBox(height: r.x(12)),
-                        _Preview(),
-                      ]),
-                    ),
-                    SizedBox(height: r.x(16)),
-                    _Section(
-                      title: '色の組み合わせ',
-                      child: Column(children: [
-                        for (final p in AppPalette.values) ...[
-                          _PaletteTile(
-                            palette: p,
-                            selected: s.palette == p,
-                            onTap: () => s.setPalette(p),
-                          ),
-                          if (p != AppPalette.values.last)
-                            SizedBox(height: r.x(8)),
-                        ],
-                      ]),
-                    ),
-                    SizedBox(height: r.x(16)),
-                    // 見出しは出さず、スイッチの行だけ。行の上下の余白と合わせて、高さをそろえる。
-                    _Section(
-                      top: 6,
-                      bottom: 6,
-                      child: _SwitchRow(
-                        label: 'ふりがなを表示',
-                        value: s.ruby,
-                        onChanged: s.setRuby,
                       ),
-                    ),
-                    SizedBox(height: r.x(16)),
-                    _Section(
-                      top: 6,
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // 見出しの右に、読み上げのスイッチを置く。
-                            _SwitchRow(
-                              label: '音声読み上げ',
-                              value: s.readAloud,
-                              onChanged: s.setReadAloud,
-                            ),
-                            SizedBox(height: r.x(6)),
-                            Text('読み上げ速さ', style: AppText.dark(r.x(16))),
-                            Semantics(
-                              label: '読み上げ速さ',
-                              value: ReadSpeed.label(s.readSpeed),
-                              child: Slider(
-                                value: s.readSpeed,
-                                min: ReadSpeed.min,
-                                max: ReadSpeed.max,
-                                divisions: ReadSpeed.divisions,
-                                activeColor: AppColors.blue,
-                                inactiveColor: AppColors.gray,
-                                // 動かして止めた位置で、その速さで試しに読み上げる
-                                // （指を離す前でも、止めたら読む。離したときはすぐ読む）。
-                                onChanged: (v) {
-                                  s.setReadSpeed(v);
-                                  ReadAloud.instance
-                                      .speakAfterPause('この速さで読み上げます。');
-                                },
-                                onChangeEnd: (_) =>
-                                    ReadAloud.instance.speakNow('この速さで読み上げます。'),
-                              ),
-                            ),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text('ゆっくり', style: AppText.dark(r.x(12))),
-                                Text('はやい', style: AppText.dark(r.x(12))),
-                              ],
-                            ),
-                          ]),
-                    ),
-                    // この端末の通知（機能を使えるときだけ）。
-                    if (PushService.instance.availability !=
-                        PushAvailability.hidden) ...[
                       SizedBox(height: r.x(16)),
-                      const _Section(top: 6, bottom: 6, child: _PushSetting()),
+                      // 見出しは出さず、スイッチの行だけ。行の上下の余白と合わせて、高さをそろえる。
+                      _Section(
+                        top: 6,
+                        bottom: 6,
+                        child: _SwitchRow(
+                          label: 'ふりがなを表示',
+                          value: s.ruby,
+                          onChanged: s.setRuby,
+                        ),
+                      ),
+                      SizedBox(height: r.x(16)),
+                      _Section(
+                        top: 6,
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // 見出しの右に、読み上げのスイッチを置く。
+                              _SwitchRow(
+                                label: '音声読み上げ',
+                                value: s.readAloud,
+                                onChanged: s.setReadAloud,
+                              ),
+                              SizedBox(height: r.x(6)),
+                              Text('読み上げ速さ', style: AppText.dark(r.x(16))),
+                              Semantics(
+                                label: '読み上げ速さ',
+                                value: ReadSpeed.label(s.readSpeed),
+                                child: Slider(
+                                  value: s.readSpeed,
+                                  min: ReadSpeed.min,
+                                  max: ReadSpeed.max,
+                                  divisions: ReadSpeed.divisions,
+                                  activeColor: AppColors.blue,
+                                  inactiveColor: AppColors.gray,
+                                  // 動かして止めた位置で、その速さで試しに読み上げる
+                                  // （指を離す前でも、止めたら読む。離したときはすぐ読む）。
+                                  onChanged: (v) {
+                                    s.setReadSpeed(v);
+                                    ReadAloud.instance
+                                        .speakAfterPause('この速さで読み上げます。');
+                                  },
+                                  onChangeEnd: (_) => ReadAloud.instance
+                                      .speakNow('この速さで読み上げます。'),
+                                ),
+                              ),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text('ゆっくり', style: AppText.dark(r.x(12))),
+                                  Text('はやい', style: AppText.dark(r.x(12))),
+                                ],
+                              ),
+                            ]),
+                      ),
+                      // この端末の通知（機能を使えるときだけ）。
+                      if (PushService.instance.availability !=
+                          PushAvailability.hidden) ...[
+                        SizedBox(height: r.x(16)),
+                        const _Section(
+                            top: 6, bottom: 6, child: _PushSetting()),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-              _SaveBar(),
+              DesktopBody(child: _SaveBar()),
             ],
           ),
         ),

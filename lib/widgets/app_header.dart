@@ -2,8 +2,14 @@ import 'package:flutter/material.dart' hide Text;
 
 import '../core/app_colors.dart';
 import '../core/app_text.dart';
+import '../core/desktop.dart';
 import '../core/responsive.dart';
+import '../data/services.dart';
+import '../domain/request_status.dart';
+import '../domain/staff_access.dart';
 import 'app_icon.dart';
+import 'desktop_shell.dart';
+import 'notification_bell.dart';
 import 'ruby_text.dart';
 
 /// 画面上部のAppBar（ダークテイスト）。高さ61。背景は ink、下端だけ accent へ変わる線。
@@ -60,8 +66,60 @@ class AppHeader extends StatelessWidget {
     }
   }
 
+  /// パソコン向けの枠の中では、トップバー（高さ72）の形にする。
+  /// 左に戻る、タイトル、右に [actions]・通知・ユーザー・「新しい依頼」。
+  /// メニュー（ハンバーガー）はサイドバーが代わりをするので出さない。
+  Widget _desktop(BuildContext context) {
+    final route = ModalRoute.of(context)?.settings.name;
+    // 左端が「戻る」以外（メイン画面のログアウトなど）のときは、サイドバーにあるので出さない。
+    final showBack = (leadingIcon == null || leadingIcon == AppIcons.back) &&
+        Navigator.of(context).canPop();
+    return Container(
+      height: DesktopLayout.topBarHeight,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppColors.ink, AppColors.ink, AppColors.amber],
+          stops: const [0, 0.95833, 1],
+        ),
+      ),
+      padding: EdgeInsets.fromLTRB(
+          showBack ? 16 : DesktopLayout.pagePadding, 0, 24, 3),
+      child: Row(
+        children: [
+          if (showBack)
+            SizedBox(
+              width: 48,
+              height: 48,
+              child: IconButton(
+                tooltip: leadingTooltip ?? '戻る',
+                onPressed: () => _onLeading(context),
+                icon: AppIcon(leadingIcon ?? AppIcons.back,
+                    size: 28, color: AppColors.white),
+              ),
+            ),
+          if (showBack) const SizedBox(width: 8),
+          Expanded(
+            child: Text(title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textScaler: TextScaler.noScaling,
+                style: AppText.noto(24,
+                    weight: FontWeight.w400, color: AppColors.white)),
+          ),
+          ...actions,
+          const SizedBox(width: 72, height: 72, child: NotificationBell()),
+          const SizedBox(width: 8),
+          _DesktopUser(newRequest: route != '/chat' && route != '/brief'),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (DesktopScope.of(context)) return _desktop(context);
     final r = context.r;
     final hasDrawer = Scaffold.maybeOf(context)?.hasDrawer ?? false;
     final canPop = Navigator.of(context).canPop();
@@ -156,5 +214,89 @@ class _HeaderIcon extends StatelessWidget {
         icon: AppIcon(icon, size: r.x(32), color: AppColors.white),
       ),
     );
+  }
+}
+
+/// トップバー右のユーザー（頭文字の丸・名前）と「新しい依頼」ボタン。
+/// 依頼する権限がある人だけにボタンを出す。
+class _DesktopUser extends StatelessWidget {
+  const _DesktopUser({required this.newRequest});
+
+  final bool newRequest;
+
+  @override
+  Widget build(BuildContext context) {
+    final uid = Services.uid;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      FutureBuilder<String?>(
+        future: uid == null ? Future.value(null) : Services.repo.userName(uid),
+        builder: (context, snap) {
+          final name = snap.data ?? SidebarUserName.fallbackName();
+          if (name.isEmpty) return const SizedBox.shrink();
+          return Row(mainAxisSize: MainAxisSize.min, children: [
+            ExcludeSemantics(
+              child: Container(
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.gray,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                      color: AppColors.white.withValues(alpha: 0.16)),
+                ),
+                child: Text(name.characters.first,
+                    textScaler: TextScaler.noScaling,
+                    style: AppText.noto(16, color: AppColors.white)),
+              ),
+            ),
+            const SizedBox(width: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 160),
+              child: Text(name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textScaler: TextScaler.noScaling,
+                  style: AppText.noto(14, color: AppColors.white)),
+            ),
+          ]);
+        },
+      ),
+      if (newRequest && uid != null)
+        StreamBuilder<StaffAccess>(
+          stream: Services.repo.watchAccess(uid),
+          builder: (context, snap) {
+            if (!(snap.data?.canRequest ?? false)) {
+              return const SizedBox.shrink();
+            }
+            return Padding(
+              padding: const EdgeInsets.only(left: 16),
+              child: Semantics(
+                button: true,
+                label: '新しい依頼',
+                child: Material(
+                  color: AppColors.blue,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => desktopOpen('/chat', mode: UserRole.requester),
+                    child: Container(
+                      height: 44,
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      alignment: Alignment.center,
+                      child: ExcludeSemantics(
+                        child: Text('新しい依頼',
+                            textScaler: TextScaler.noScaling,
+                            style: AppText.noto(14,
+                                color: AppColors.on(AppColors.blue))),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+    ]);
   }
 }

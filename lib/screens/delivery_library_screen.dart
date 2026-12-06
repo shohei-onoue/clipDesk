@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../widgets/swipe_actions.dart';
 
 import '../core/app_colors.dart';
+import '../core/desktop.dart';
 import '../core/part_colors.dart';
 import '../core/app_text.dart';
 import '../core/app_tokens.dart';
@@ -123,6 +124,54 @@ class _DeliveryLibraryScreenState extends State<DeliveryLibraryScreen> {
                       // 投稿済みの動画だけをサーバーから取る（承認が新しい順）。
                       final approved = snap.data ?? const <VideoRequest>[];
                       _lastCount = approved.length;
+                      Widget cardFor(VideoRequest q) => Padding(
+                            key: ValueKey((q.id, q.approvedVersion)),
+                            padding: EdgeInsets.only(bottom: r.x(12)),
+                            child: _LibraryCard(
+                                request: q,
+                                loadVideo: _approvedSubmission,
+                                uid: uid,
+                                role: role,
+                                canDelete: q.requesterId == uid ||
+                                    (access.data?.manager ?? false),
+                                // 依頼確認の添付資料と同じく、編集者権限のスタッフだけ。
+                                canDownload: access.data?.canEdit ?? false),
+                          );
+                      // パソコン向けの枠の中：カードを2〜3列に並べる。
+                      if (DesktopScope.of(context)) {
+                        final cols =
+                            MediaQuery.sizeOf(context).width >= 1000 ? 3 : 2;
+                        return ListView(
+                          controller: _scroll,
+                          padding: const EdgeInsets.fromLTRB(
+                              DesktopLayout.pagePadding,
+                              DesktopLayout.pagePadding,
+                              DesktopLayout.pagePadding,
+                              88),
+                          children: [
+                            if (snap.hasError)
+                              emptyTextDark(context,
+                                  'エラー：読み込みに失敗しました（${snap.error}）。通信を確認して、もう一度開いてください')
+                            else if (approved.isEmpty &&
+                                snap.connectionState != ConnectionState.waiting)
+                              emptyTextDark(context, '投稿済みの動画はまだありません'),
+                            for (var i = 0; i < approved.length; i += cols)
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (var c = 0; c < cols; c++) ...[
+                                    if (c > 0) const SizedBox(width: 20),
+                                    Expanded(
+                                      child: i + c < approved.length
+                                          ? cardFor(approved[i + c])
+                                          : const SizedBox.shrink(),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                          ],
+                        );
+                      }
                       return ListView.builder(
                         controller: _scroll,
                         // 下は、アップロードボタンが最後のカードに重ならない分をあける。
@@ -142,20 +191,7 @@ class _DeliveryLibraryScreenState extends State<DeliveryLibraryScreen> {
                             }
                             return const SizedBox.shrink();
                           }
-                          final q = approved[i - 1];
-                          return Padding(
-                            key: ValueKey((q.id, q.approvedVersion)),
-                            padding: EdgeInsets.only(bottom: r.x(12)),
-                            child: _LibraryCard(
-                                request: q,
-                                loadVideo: _approvedSubmission,
-                                uid: uid,
-                                role: role,
-                                canDelete: q.requesterId == uid ||
-                                    (access.data?.manager ?? false),
-                                // 依頼確認の添付資料と同じく、編集者権限のスタッフだけ。
-                                canDownload: access.data?.canEdit ?? false),
-                          );
+                          return cardFor(approved[i - 1]);
                         },
                       );
                     },
@@ -479,7 +515,9 @@ class _EditorName extends StatelessWidget {
     return FutureBuilder<String?>(
       future: id == null || savedName != null
           ? Future.value(savedName)
-          : Services.repo.staffDisplayName(id),
+          : Services.migratedBackend
+              ? Services.repo.staffDisplayName(id)
+              : Services.repo.userName(id),
       builder: (context, snap) => Text(
           id == null ? '編集者 未定' : (snap.data ?? '編集者 決定済'),
           style:

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/app_colors.dart';
+import '../core/desktop.dart';
 import '../core/app_text.dart';
 import '../core/app_tokens.dart';
 import '../core/night_theme.dart';
@@ -70,10 +71,13 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                   : '依頼確認',
             ),
             Expanded(
-              child: RoleBuilder(
-                dark: true,
-                builder: (context, uid, role) =>
-                    _buildRequest(context, snap, uid, role),
+              child: DesktopBody(
+                maxWidth: 820,
+                child: RoleBuilder(
+                  dark: true,
+                  builder: (context, uid, role) =>
+                      _buildRequest(context, snap, uid, role),
+                ),
               ),
             ),
           ]),
@@ -747,7 +751,8 @@ class _BodyState extends State<_Body> {
           InfoRow('納期', dateText(_due), onEdit: editable ? _editDue : null),
           InfoRow('長さ', length),
           InfoRow('担当', editorLabel),
-          if (widget.manager &&
+          if (Services.migratedBackend &&
+              widget.manager &&
               !widget.docsOnly &&
               q.editorId != null &&
               s != RequestStatus.posted)

@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/app_settings.dart';
 import 'core/boot.dart';
 import 'core/boot_loading.dart';
+import 'core/desktop.dart';
 import 'core/web_platform.dart';
 import 'data/push_open.dart';
 import 'data/push_service.dart';
@@ -20,6 +21,7 @@ import 'screens/register_screen.dart';
 import 'screens/staff_admin_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/settings_screen.dart';
+import 'widgets/desktop_shell.dart';
 import 'widgets/require_login.dart';
 
 /// Web でも、VoiceOver・TalkBack・ブラウザの読み上げ機能が画面の文字を読めるよう、
@@ -69,6 +71,7 @@ Future<void> main() async {
 }
 
 final _semanticsSwitch = _SemanticsSwitch();
+final _desktopNav = DesktopNav();
 
 class ClipDeskApp extends StatefulWidget {
   const ClipDeskApp({super.key});
@@ -145,10 +148,11 @@ class _ClipDeskAppState extends State<ClipDeskApp> with WidgetsBindingObserver {
       navigatorKey: PushOpen.navigatorKey,
       debugShowCheckedModeBanner: false,
       // ログイン以外の文字の大きさ。「小」は1倍、「中」は1.5倍、「大」は2倍。
+      // 窓が広いパソコンでは、サインイン後の画面にサイドバーを付ける（DesktopShell）。
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
             textScaler: TextScaler.linear(AppSettings.instance.textSize.scale)),
-        child: child ?? const SizedBox.shrink(),
+        child: DesktopShell(child: child ?? const SizedBox.shrink()),
       ),
       theme: ThemeData(useMaterial3: true),
       // 日付選択（カレンダー）などの標準部品を日本語にする。
@@ -160,7 +164,7 @@ class _ClipDeskAppState extends State<ClipDeskApp> with WidgetsBindingObserver {
         GlobalCupertinoLocalizations.delegate,
       ],
       initialRoute: _initialRoute,
-      navigatorObservers: [_semanticsSwitch],
+      navigatorObservers: [_semanticsSwitch, _desktopNav],
       routes: routes,
       // 開いたアドレス（#/menu など）にかかわらず、決めた最初の画面を1枚だけ出す。
       // 通常はオープニング。招待メールのリンクは登録フォーム、デバッグの自動ログインはメイン。
