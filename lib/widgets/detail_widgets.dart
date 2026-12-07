@@ -34,15 +34,16 @@ class DetailCard extends StatelessWidget {
         if (speech != null && AppSettings.instance.readAloud)
           Align(
             alignment: Alignment.centerRight,
-            child: IconButton(
-              tooltip: 'このエリアを読み上げる',
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints:
-                  BoxConstraints.tightFor(width: r.x(40), height: r.x(40)),
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.white,
+                minimumSize: const Size(44, 44),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.s3),
+              ),
               onPressed: () => ReadAloud.instance.speak(speech!),
               icon: Icon(Icons.record_voice_over_outlined,
                   size: r.x(26), color: AppColors.white),
+              label: Text('聞く', style: AppText.dark(r.x(14))),
             ),
           ),
         ...children,
