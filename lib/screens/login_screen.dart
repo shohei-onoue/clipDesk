@@ -414,10 +414,14 @@ class _LoginScreenState extends State<LoginScreen>
 
   Widget _desktopLogin(Responsive r) {
     const fieldHeight = 56.0;
-    const headingHeight = 44.0;
-    const descriptionHeight = 24.0;
-    const primaryFormHeight =
-        headingHeight + descriptionHeight + fieldHeight * 3 + AppSpace.s4 * 4;
+    const logoHeight = 88.0;
+    const subtitleHeight = 30.0;
+    const descriptionHeight = 26.0;
+    const designFormHeight = 350.0;
+    const formContentHeight =
+        descriptionHeight + fieldHeight * 3 + AppSpace.s4 * 3;
+    const brandHeight =
+        logoHeight + subtitleHeight + AppSpace.s5 * 2 + designFormHeight;
     return Scaffold(
       backgroundColor: AppColors.ink,
       body: Listener(
@@ -427,7 +431,7 @@ class _LoginScreenState extends State<LoginScreen>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              flex: 11,
+              flex: 175,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -436,53 +440,70 @@ class _LoginScreenState extends State<LoginScreen>
                     colors: [AppColors.ink, AppColors.ink, AppColors.amber],
                   ),
                 ),
-                child: _openingVideo(fit: BoxFit.contain),
-              ),
-            ),
-            Expanded(
-              flex: 7,
-              child: LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    AppSpace.s8,
-                    math.max(AppSpace.s8,
-                        (constraints.maxHeight - primaryFormHeight) / 2),
-                    AppSpace.s8,
-                    AppSpace.s8,
-                  ),
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 400),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text('ログイン',
-                              style:
-                                  AppText.dark(32, height: headingHeight / 32)),
-                          const SizedBox(height: AppSpace.s4),
-                          Text('登録済みのメールアドレスでログインします。',
-                              style: AppText.dark(14,
-                                  weight: FontWeight.w400,
-                                  height: descriptionHeight / 14,
-                                  color:
-                                      AppColors.white.withValues(alpha: 0.7))),
-                          const SizedBox(height: AppSpace.s4),
-                          _loginForm(r, fieldHeight, desktop: true),
-                          if (Services.isSignedIn)
-                            TextButton(
-                              onPressed: _openForm,
-                              style: TextButton.styleFrom(
-                                foregroundColor: AppColors.white,
+                child: LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      AppSpace.s8,
+                      math.max(AppSpace.s8,
+                          (constraints.maxHeight - brandHeight) / 2),
+                      AppSpace.s8,
+                      AppSpace.s8,
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 400),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(
+                              height: logoHeight,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text('Clip Desk',
+                                    style: AppText.dark(72,
+                                        weight: FontWeight.w900,
+                                        height: logoHeight / 72)),
                               ),
-                              child: const Text('ログイン済みのアカウントで続ける'),
                             ),
-                        ],
+                            const SizedBox(height: AppSpace.s5),
+                            SizedBox(
+                              height: subtitleHeight,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text('MOVIE EDITING INSTRUACTION',
+                                    style: AppText.dark(20,
+                                        height: subtitleHeight / 20)),
+                              ),
+                            ),
+                            const SizedBox(
+                              height: AppSpace.s5 +
+                                  (designFormHeight - formContentHeight) / 2,
+                            ),
+                            Text('登録済みのメールアドレスでログインします。',
+                                textAlign: TextAlign.center,
+                                style: AppText.dark(16,
+                                    height: descriptionHeight / 16)),
+                            const SizedBox(height: AppSpace.s4),
+                            _loginForm(r, fieldHeight, desktop: true),
+                            if (Services.isSignedIn)
+                              TextButton(
+                                onPressed: _openForm,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColors.white,
+                                ),
+                                child: const Text('ログイン済みのアカウントで続ける'),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
+            ),
+            Expanded(
+              flex: 113,
+              child: _openingVideo(fit: BoxFit.contain),
             ),
           ],
         ),

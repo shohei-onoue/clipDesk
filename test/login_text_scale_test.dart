@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('PCでは動画の準備を待たず右側にログインフォームを表示する', (tester) async {
+  testWidgets('PCでは動画の準備を待たず左側にログインフォームを表示する', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1440, 900);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -29,9 +29,10 @@ void main() {
     ));
     final fields = find.byType(TextField);
     expect(fields, findsNWidgets(2));
-    expect(tester.getTopLeft(fields.first).dx, closeTo(960, 1));
+    expect(find.text('Clip Desk'), findsOneWidget);
+    expect(tester.getTopLeft(fields.first).dx, closeTo(237.5, 1));
     expect(tester.getSize(fields.first), const Size(400, 56));
-    expect(tester.getTopLeft(fields.first).dy, closeTo(400, 4));
+    expect(tester.getTopLeft(fields.first).dy, closeTo(450, 4));
     expect(find.text('SKIP'), findsNothing);
     expect(find.text('REPLAY'), findsNothing);
     expect(loadingHidden, isTrue);
