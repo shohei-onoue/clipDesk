@@ -9,6 +9,8 @@ import '../widgets/intro_painter.dart';
 
 import '../core/app_colors.dart';
 import '../core/boot_loading.dart';
+import '../core/app_tokens.dart';
+import '../core/desktop.dart';
 import '../core/part_colors.dart';
 import '../core/app_text.dart';
 import '../core/responsive.dart';
@@ -66,6 +68,14 @@ class _LoginScreenState extends State<LoginScreen>
     _initializeVideo();
     _initializeVoice();
     _intro.forward();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.sizeOf(context).width >= DesktopLayout.breakpoint) {
+      BootLoading.hideAfterFrame();
+    }
   }
 
   Future<void> _initializeVideo() async {
@@ -268,6 +278,7 @@ class _LoginScreenState extends State<LoginScreen>
   Widget build(BuildContext context) {
     final r = context.r;
     final size = MediaQuery.sizeOf(context);
+    if (size.width >= DesktopLayout.breakpoint) return _desktopLogin(r);
     final titleSize = introTitleSize(size.width);
     // 入力欄とログインボタンの高さ（共通）。
     final fieldHeight = r.y(46);
@@ -295,25 +306,12 @@ class _LoginScreenState extends State<LoginScreen>
       backgroundColor: AppColors.ink,
       body: Listener(
         behavior: HitTestBehavior.translucent,
-        onPointerDown: (_) {
-          if (_needsGesture) {
-            _needsGesture = false;
-            _video.play();
-          }
-        },
+        onPointerDown: _resumeVideoOnGesture,
         child: Stack(
           children: [
             if (_video.value.isInitialized)
               Positioned.fill(
-                child: FittedBox(
-                  fit: BoxFit.cover,
-                  clipBehavior: Clip.hardEdge,
-                  child: SizedBox(
-                    width: _video.value.size.width,
-                    height: _video.value.size.height,
-                    child: IgnorePointer(child: VideoPlayer(_video)),
-                  ),
-                ),
+                child: _openingVideo(),
               ),
             Positioned.fill(
               // オープニング中に画面をタップすると、ログインフォームを表示する（SKIPボタンと同じ）。
@@ -392,117 +390,225 @@ class _LoginScreenState extends State<LoginScreen>
                 // 画面の左右中央に置く（広い画面でも中央）。
                 left: 0,
                 right: 0,
-                child: Center(
-                  child: SizedBox(
-                    width: r.x(342),
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(r.x(2), 0, r.x(2), r.y(24)),
+                child: _loginForm(r, fieldHeight),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _openingVideo({BoxFit fit = BoxFit.cover}) {
+    if (!_video.value.isInitialized) return const SizedBox.expand();
+    final size = _video.value.size;
+    return FittedBox(
+      fit: fit,
+      clipBehavior: Clip.hardEdge,
+      child: SizedBox(
+        width: size.width,
+        height: size.height,
+        child: IgnorePointer(child: VideoPlayer(_video)),
+      ),
+    );
+  }
+
+  Widget _desktopLogin(Responsive r) {
+    const fieldHeight = 56.0;
+    const headingHeight = 44.0;
+    const descriptionHeight = 24.0;
+    const primaryFormHeight =
+        headingHeight + descriptionHeight + fieldHeight * 3 + AppSpace.s4 * 4;
+    return Scaffold(
+      backgroundColor: AppColors.ink,
+      body: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: _resumeVideoOnGesture,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              flex: 11,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [AppColors.ink, AppColors.ink, AppColors.amber],
+                  ),
+                ),
+                child: _openingVideo(fit: BoxFit.contain),
+              ),
+            ),
+            Expanded(
+              flex: 7,
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpace.s8,
+                    math.max(AppSpace.s8,
+                        (constraints.maxHeight - primaryFormHeight) / 2),
+                    AppSpace.s8,
+                    AppSpace.s8,
+                  ),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 400),
                       child: Column(
-                        mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _Field(
-                            hint: 'メールアドレス',
-                            height: fieldHeight,
-                            controller: _email,
-                            focusNode: _emailFocus,
-                            keyboardType: TextInputType.emailAddress,
-                          ),
-                          SizedBox(height: r.y(14)),
-                          _Field(
-                            hint: 'パスワード',
-                            height: fieldHeight,
-                            controller: _password,
-                            focusNode: _passwordFocus,
-                            obscure: !_showPassword,
-                            suffix: IconButton(
-                              tooltip: _showPassword ? 'パスワードを隠す' : 'パスワードを表示',
-                              padding: EdgeInsets.zero,
-                              constraints: BoxConstraints.tightFor(
-                                  width: r.x(44), height: fieldHeight),
-                              iconSize: r.x(22),
-                              color: AppColors.ink.withValues(alpha: 0.5),
-                              icon: Icon(_showPassword
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined),
-                              onPressed: () => setState(
-                                  () => _showPassword = !_showPassword),
-                            ),
-                          ),
-                          SizedBox(height: r.y(14)),
-                          SizedBox(
-                            height: fieldHeight,
-                            child: ElevatedButton(
-                              onPressed: _busy ? null : _login,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.blue,
-                                foregroundColor: Colors.white,
-                                // ログイン中は黒（ink）にして、文字の代わりに回るアイコンを出す。
-                                disabledBackgroundColor: AppColors.ink,
-                                disabledForegroundColor: Colors.white,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                    borderRadius:
-                                        BorderRadius.circular(r.x(6))),
+                          Text('ログイン',
+                              style:
+                                  AppText.dark(32, height: headingHeight / 32)),
+                          const SizedBox(height: AppSpace.s4),
+                          Text('登録済みのメールアドレスでログインします。',
+                              style: AppText.dark(14,
+                                  weight: FontWeight.w400,
+                                  height: descriptionHeight / 14,
+                                  color:
+                                      AppColors.white.withValues(alpha: 0.7))),
+                          const SizedBox(height: AppSpace.s4),
+                          _loginForm(r, fieldHeight, desktop: true),
+                          if (Services.isSignedIn)
+                            TextButton(
+                              onPressed: _openForm,
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.white,
                               ),
-                              child: _busy
-                                  ? SizedBox(
-                                      width: r.x(20),
-                                      height: r.x(20),
-                                      child: const CircularProgressIndicator(
-                                          strokeWidth: 2.5,
-                                          color: Colors.white),
-                                    )
-                                  : Text('ログイン',
-                                      style: AppText.noto(r.x(13),
-                                          color: PartColors.loginButtonText,
-                                          height: 1.3)),
+                              child: const Text('ログイン済みのアカウントで続ける'),
                             ),
-                          ),
-                          SizedBox(height: r.y(14)),
-                          GestureDetector(
-                            onTap: () => setState(() => _keep = !_keep),
-                            child: Padding(
-                              padding: EdgeInsets.only(top: r.y(10)),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Container(
-                                    width: r.x(20),
-                                    height: r.x(20),
-                                    decoration: BoxDecoration(
-                                      // チェック時は、ログインボタンと同じ青色で塗る。
-                                      color: _keep ? AppColors.blue : null,
-                                      border: Border.all(
-                                          color: _keep
-                                              ? AppColors.blue
-                                              : AppColors.white,
-                                          width: 1.5),
-                                      borderRadius:
-                                          BorderRadius.circular(r.x(2)),
-                                    ),
-                                    child: _keep
-                                        ? Icon(Icons.check,
-                                            size: r.x(16), color: Colors.white)
-                                        : null,
-                                  ),
-                                  SizedBox(width: r.x(8)),
-                                  Text('ログイン状態を維持する',
-                                      style: AppText.noto(r.x(12),
-                                          weight: FontWeight.w500,
-                                          color: Colors.white,
-                                          height: 1.3)),
-                                ],
-                              ),
-                            ),
-                          ),
                         ],
                       ),
                     ),
                   ),
                 ),
               ),
+            ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _resumeVideoOnGesture(PointerDownEvent event) async {
+    if (!_needsGesture) return;
+    _needsGesture = false;
+    try {
+      await _video.play();
+    } catch (error) {
+      _needsGesture = true;
+      debugPrint('Opening video playback blocked: $error');
+    }
+  }
+
+  Widget _loginForm(Responsive r, double fieldHeight, {bool desktop = false}) {
+    final gap = desktop ? AppSpace.s4 : r.y(14);
+    return Center(
+      child: SizedBox(
+        width: desktop ? double.infinity : r.x(342),
+        child: Padding(
+          padding: desktop
+              ? EdgeInsets.zero
+              : EdgeInsets.fromLTRB(r.x(2), 0, r.x(2), r.y(24)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Field(
+                hint: 'メールアドレス',
+                height: fieldHeight,
+                desktop: desktop,
+                controller: _email,
+                focusNode: _emailFocus,
+                keyboardType: TextInputType.emailAddress,
+              ),
+              SizedBox(height: gap),
+              _Field(
+                hint: 'パスワード',
+                height: fieldHeight,
+                desktop: desktop,
+                controller: _password,
+                focusNode: _passwordFocus,
+                obscure: !_showPassword,
+                suffix: IconButton(
+                  tooltip: _showPassword ? 'パスワードを隠す' : 'パスワードを表示',
+                  padding: EdgeInsets.zero,
+                  constraints: BoxConstraints.tightFor(
+                      width: r.x(44), height: fieldHeight),
+                  iconSize: r.x(22),
+                  color: AppColors.ink.withValues(alpha: 0.5),
+                  icon: Icon(_showPassword
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined),
+                  onPressed: () =>
+                      setState(() => _showPassword = !_showPassword),
+                ),
+              ),
+              SizedBox(height: gap),
+              SizedBox(
+                height: fieldHeight,
+                child: ElevatedButton(
+                  onPressed: _busy ? null : _login,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.blue,
+                    foregroundColor: Colors.white,
+                    // ログイン中は黒（ink）にして、文字の代わりに回るアイコンを出す。
+                    disabledBackgroundColor: AppColors.ink,
+                    disabledForegroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                            desktop ? AppRadius.card : r.x(6))),
+                  ),
+                  child: _busy
+                      ? SizedBox(
+                          width: r.x(20),
+                          height: r.x(20),
+                          child: const CircularProgressIndicator(
+                              strokeWidth: 2.5, color: Colors.white),
+                        )
+                      : Text('ログイン',
+                          style: AppText.noto(desktop ? 16 : r.x(13),
+                              color: PartColors.loginButtonText,
+                              height: desktop ? 1.5 : 1.3)),
+                ),
+              ),
+              SizedBox(height: gap),
+              GestureDetector(
+                onTap: () => setState(() => _keep = !_keep),
+                child: Padding(
+                  padding: EdgeInsets.only(top: r.y(10)),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: r.x(20),
+                        height: r.x(20),
+                        decoration: BoxDecoration(
+                          // チェック時は、ログインボタンと同じ青色で塗る。
+                          color: _keep ? AppColors.blue : null,
+                          border: Border.all(
+                              color: _keep ? AppColors.blue : AppColors.white,
+                              width: 1.5),
+                          borderRadius: BorderRadius.circular(r.x(2)),
+                        ),
+                        child: _keep
+                            ? Icon(Icons.check,
+                                size: r.x(16), color: Colors.white)
+                            : null,
+                      ),
+                      SizedBox(width: r.x(8)),
+                      Text('ログイン状態を維持する',
+                          style: AppText.noto(r.x(12),
+                              weight: FontWeight.w500,
+                              color: Colors.white,
+                              height: 1.3)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -540,6 +646,7 @@ class _Field extends StatelessWidget {
     required this.hint,
     required this.height,
     required this.controller,
+    this.desktop = false,
     this.obscure = false,
     this.keyboardType,
     this.focusNode,
@@ -548,6 +655,7 @@ class _Field extends StatelessWidget {
 
   final String hint;
   final double height;
+  final bool desktop;
   final TextEditingController controller;
   final bool obscure;
   final TextInputType? keyboardType;
@@ -580,14 +688,15 @@ class _Field extends StatelessWidget {
         filled: true,
         fillColor: Colors.white,
         hintText: hint,
-        hintStyle: AppText.noto(r.x(13) < 16 ? 16 : r.x(13),
+        hintStyle: AppText.noto(desktop ? 14 : math.max(16.0, r.x(13)),
             weight: FontWeight.w400,
             color: PartColors.loginFieldHint,
             height: 1.3),
         suffixIcon: suffix,
-        contentPadding: EdgeInsets.symmetric(horizontal: r.x(14)),
+        contentPadding:
+            EdgeInsets.symmetric(horizontal: desktop ? AppSpace.s4 : r.x(14)),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(r.x(6)),
+          borderRadius: BorderRadius.circular(desktop ? AppRadius.md : r.x(6)),
           borderSide: BorderSide.none,
         ),
       ),

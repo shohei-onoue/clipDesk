@@ -1,4 +1,5 @@
 import 'package:clipdesk/core/app_settings.dart';
+import 'package:clipdesk/core/read_aloud.dart';
 import 'package:clipdesk/widgets/detail_widgets.dart';
 import 'package:clipdesk/widgets/ruby_text.dart';
 import 'package:flutter/material.dart' hide Text;
@@ -8,21 +9,79 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   final spoken = <String>[];
+  var stops = 0;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     spoken.clear();
+    stops = 0;
     AppSettings.instance.resetForTest();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('flutter_tts'),
             (c) async {
       if (c.method == 'speak') spoken.add(c.arguments as String);
+      if (c.method == 'stop') stops++;
       return 1;
     });
   });
 
   Widget app() =>
       const MaterialApp(home: Scaffold(body: Center(child: Text('音声で読み上げる'))));
+
+  testWidgets('文字を拡大しても指示書をタップで読み上げ・停止できる', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(2)),
+        child: child!,
+      ),
+      home: const Scaffold(
+        body: DetailCard(speech: '字幕は日本語です', children: []),
+      ),
+    ));
+
+    final size = tester.getSize(find.byType(OutlinedButton));
+    expect(size.width, greaterThanOrEqualTo(44));
+    expect(size.height, greaterThanOrEqualTo(44));
+    await tester.tap(find.text('聞く'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(spoken, ['字幕は日本語です']);
+    expect(find.text('停止'), findsOneWidget);
+
+    final previousStops = stops;
+    await tester.tap(find.text('停止'));
+    await tester.pump();
+    expect(stops, previousStops + 1);
+    expect(find.text('聞く'), findsOneWidget);
+
+    await tester.tap(find.text('聞く'));
+    await tester.pump();
+    await tester.tap(find.text('停止'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(spoken, hasLength(1));
+    expect(find.text('聞く'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('読み上げの完了後は「聞く」に戻る', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(body: DetailCard(speech: '字幕は日本語です', children: [])),
+    ));
+    await tester.tap(find.text('聞く'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter_tts',
+      const StandardMethodCodec()
+          .encodeMethodCall(const MethodCall('speak.onComplete')),
+      (_) {},
+    );
+    await tester.pump();
+    expect(ReadAloud.instance.activeControl.value, isNull);
+    expect(find.text('聞く'), findsOneWidget);
+  });
 
   testWidgets('読み上げオン：0.2秒を超える長押しで読み上げる', (tester) async {
     await AppSettings.instance.setReadAloud(true);

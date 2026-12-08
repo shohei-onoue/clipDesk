@@ -77,13 +77,19 @@ void main() {
 
   testWidgets('何も聞こえないまま時間がたつと、終えて知らせる', (tester) async {
     final voice = VoiceInput(speech: speech);
-    await voice.start(TextEditingController());
+    final text = TextEditingController(text: '入力済みの回答');
+    addTearDown(text.dispose);
+    await voice.start(text);
     // iPhone では、始まった合図だけ届いて、その後が来ないことがある。
     speech.statusListener!(SpeechToText.listeningStatus);
 
     await tester.pump(VoiceInput.startWait + const Duration(milliseconds: 100));
     expect(voice.listening, isFalse);
     expect(voice.notice, voiceSilentNotice);
+    expect(text.text, '入力済みの回答');
+    text.text = '手入力で直した回答';
+    speech.say('遅れて届いた認識結果');
+    expect(text.text, '手入力で直した回答');
     voice.dispose();
   });
 
@@ -159,14 +165,19 @@ void main() {
 
   testWidgets('マイクが許可されていないときは、次の操作を知らせる', (tester) async {
     final voice = VoiceInput(speech: speech);
-    await voice.start(TextEditingController());
+    final text = TextEditingController(text: '入力済みの回答');
+    addTearDown(text.dispose);
+    await voice.start(text);
     speech.errorListener!(SpeechRecognitionError('not-allowed', false));
     expect(voice.listening, isFalse);
     expect(voice.notice, contains('マイクが許可されていません'));
     expect(speech.cancels, 1, reason: '認識の機能も終える');
+    expect(text.text, '入力済みの回答');
+    text.text = '手入力で直した回答';
     // エラーのあとは、時間切れの案内で上書きしない。
     await tester.pump(VoiceInput.openWait * 2);
     expect(voice.notice, contains('マイクが許可されていません'));
+    expect(text.text, '手入力で直した回答');
     voice.dispose();
   });
 

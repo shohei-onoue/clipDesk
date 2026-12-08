@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart' hide Text;
+import 'package:flutter/material.dart' as material show Text;
 
 import '../core/app_colors.dart';
 import '../core/part_colors.dart';
-import '../core/app_settings.dart';
 import '../core/app_text.dart';
 import '../core/read_aloud.dart';
 import '../core/app_tokens.dart';
@@ -15,8 +15,7 @@ class DetailCard extends StatelessWidget {
   const DetailCard({super.key, required this.children, this.speech});
   final List<Widget> children;
 
-  /// 音声読み上げがオンのとき、エリア右上に読み上げアイコンを出し、
-  /// タップでこの文章（エリア内のテキスト全て）を読み上げる。
+  /// エリア右上のボタンで読み上げる文章。
   final String? speech;
 
   @override
@@ -30,23 +29,58 @@ class DetailCard extends StatelessWidget {
         border: Border.all(color: AppColors.white.withValues(alpha: 0.16)),
         borderRadius: BorderRadius.circular(r.x(15)),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (speech != null && AppSettings.instance.readAloud)
-          Align(
-            alignment: Alignment.centerRight,
-            child: IconButton(
-              tooltip: 'このエリアを読み上げる',
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints:
-                  BoxConstraints.tightFor(width: r.x(40), height: r.x(40)),
-              onPressed: () => ReadAloud.instance.speak(speech!),
-              icon: Icon(Icons.record_voice_over_outlined,
-                  size: r.x(26), color: AppColors.white),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (speech case final text? when text.trim().isNotEmpty)
+            Align(
+              alignment: Alignment.centerRight,
+              child: _ReadAloudButton(text: text),
             ),
+          ...children,
+        ]),
+      ),
+    );
+  }
+}
+
+class _ReadAloudButton extends StatefulWidget {
+  const _ReadAloudButton({required this.text});
+
+  final String text;
+
+  @override
+  State<_ReadAloudButton> createState() => _ReadAloudButtonState();
+}
+
+class _ReadAloudButtonState extends State<_ReadAloudButton> {
+  final _control = Object();
+
+  @override
+  Widget build(BuildContext context) {
+    final reader = ReadAloud.instance;
+    return ValueListenableBuilder<Object?>(
+      valueListenable: reader.activeControl,
+      builder: (context, control, _) {
+        final playing = identical(control, _control);
+        return OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.white,
+            textStyle: AppText.body(context.r,
+                color: AppColors.white, weight: FontWeight.w700),
+            minimumSize: const Size.square(kMinInteractiveDimension),
+            visualDensity: VisualDensity.standard,
+            padding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.s3, vertical: AppSpace.s2),
+            side: BorderSide(color: AppColors.white),
           ),
-        ...children,
-      ]),
+          onPressed: playing
+              ? reader.stop
+              : () => reader.speak(widget.text, control: _control),
+          icon: Icon(playing ? Icons.stop : Icons.volume_up_outlined),
+          label: material.Text(playing ? '停止' : '聞く'),
+        );
+      },
     );
   }
 }

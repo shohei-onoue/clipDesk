@@ -1,7 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart'
-    show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 import 'app_settings.dart';
@@ -14,6 +13,17 @@ class ReadAloud {
   static final ReadAloud instance = ReadAloud._();
 
   FlutterTts? _tts;
+  final _activeControl = ValueNotifier<Object?>(null);
+  ValueListenable<Object?> get activeControl => _activeControl;
+
+  int _speechId = 0;
+  int? _startedSpeechId;
+
+  void _finishSpeech() {
+    if (_startedSpeechId != _speechId) return;
+    _startedSpeechId = null;
+    _activeControl.value = null;
+  }
 
   Future<FlutterTts?> _ready() async {
     if (_tts != null) return _tts;
@@ -34,6 +44,9 @@ class ReadAloud {
         );
       }
       await t.setLanguage('ja-JP');
+      t.setCompletionHandler(_finishSpeech);
+      t.setCancelHandler(_finishSpeech);
+      t.setErrorHandler((_) => _finishSpeech());
       _tts = t;
     } catch (_) {}
     return _tts;
@@ -65,13 +78,22 @@ class ReadAloud {
     speak(text);
   }
 
-  Future<void> speak(String text) async {
+  Future<void> speak(String text, {Object? control}) async {
     final s = text.trim();
     if (s.isEmpty) return;
+    _later?.cancel();
+    final id = ++_speechId;
+    _startedSpeechId = null;
+    _activeControl.value = control;
     try {
       final t = await _ready();
-      if (t == null) return;
+      if (id != _speechId) return;
+      if (t == null) {
+        _activeControl.value = null;
+        return;
+      }
       await t.stop();
+      if (id != _speechId) return;
       // 速さの基準が違う：Web（ブラウザ標準）は 1.0 が普通の速さ、Android・iOS は 0.5 が普通。
       final sp = AppSettings.instance.readSpeed;
       await t.setSpeechRate(
@@ -79,11 +101,23 @@ class ReadAloud {
       // iPhone：stop 直後の speak が打ち消されることがあるため、少し待つ。
       // Web も、stop（cancel）の直後の speak が無音になることがあるため、少し待つ。
       await Future.delayed(const Duration(milliseconds: 80));
-      await t.speak(s);
-    } catch (_) {}
+      if (id != _speechId) return;
+      _startedSpeechId = id;
+      final result = await t.speak(s);
+      if (result == 0 && id == _speechId) _finishSpeech();
+    } catch (_) {
+      if (id == _speechId) {
+        _startedSpeechId = null;
+        _activeControl.value = null;
+      }
+    }
   }
 
   Future<void> stop() async {
+    _later?.cancel();
+    _speechId++;
+    _startedSpeechId = null;
+    _activeControl.value = null;
     try {
       await _tts?.stop();
     } catch (_) {}

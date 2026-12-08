@@ -2,10 +2,13 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:clipdesk/core/app_settings.dart';
+import 'package:clipdesk/core/read_aloud.dart';
 import 'package:clipdesk/data/request_repository.dart';
 import 'package:clipdesk/data/services.dart';
 import 'package:clipdesk/data/storage_service.dart';
 import 'package:clipdesk/domain/brief.dart';
+import 'package:clipdesk/domain/draft.dart';
+import 'package:clipdesk/screens/brief_confirm_screen.dart';
 import 'package:clipdesk/screens/chat_screen.dart';
 import 'package:clipdesk/widgets/app_drawer.dart';
 import 'package:clipdesk/screens/delivery_library_screen.dart';
@@ -17,6 +20,7 @@ import 'package:clipdesk/screens/settings_screen.dart';
 import 'package:clipdesk/screens/staff_admin_screen.dart';
 import 'package:clipdesk/screens/staff_invite_screen.dart';
 import 'package:clipdesk/widgets/chat_widgets.dart';
+import 'package:clipdesk/widgets/detail_widgets.dart';
 import 'package:clipdesk/widgets/ruby_text.dart' as ruby;
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPicker;
@@ -96,6 +100,57 @@ void main() {
   tearDown(() {
     Services.uidOverride = null;
     settings.resetForTest();
+  });
+
+  testWidgets('受付待ちの字幕指定を再送信すると編集者の表示と読み上げに反映する', (tester) async {
+    final spoken = <String>[];
+    const channel = MethodChannel('flutter_tts');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'speak') spoken.add(call.arguments as String);
+      return 1;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final original = (await tester.runAsync(
+      () => Services.repo.watchRequest('r1').first,
+    ))!;
+    const revisedTerms = '30秒・縦型・字幕なし';
+    final draft = RequestDraft(requestId: original.id)
+      ..original = original
+      ..dueDate = original.dueDate
+      ..brief = original.brief.copyWith(deliveryTerms: revisedTerms);
+
+    await tester.pumpWidget(MaterialApp(
+      initialRoute: '/confirm',
+      onGenerateRoute: (route) => MaterialPageRoute<void>(
+        settings: RouteSettings(name: route.name, arguments: draft),
+        builder: (_) => route.name == '/confirm'
+            ? const BriefConfirmScreen()
+            : const Scaffold(body: Text('送信後のホーム')),
+      ),
+    ));
+    expect(_label('字幕'), findsOneWidget);
+    expect(_label('なし'), findsOneWidget);
+    await _tap(tester, _label('再送信する'));
+    expect(find.text('送信後のホーム'), findsOneWidget);
+
+    Services.uidOverride = 'e1';
+    await tester.pumpWidget(const MaterialApp(
+      key: ValueKey('editor'),
+      home: RequestDetailScreen(requestId: 'r1'),
+    ));
+    await _settle(tester);
+    expect(_label('受注'), findsOneWidget);
+    final terms = _label(revisedTerms);
+    expect(terms, findsOneWidget);
+    final briefCard =
+        find.ancestor(of: terms, matching: find.byType(DetailCard));
+    await _tap(
+        tester, find.descendant(of: briefCard, matching: find.text('聞く')));
+    expect(spoken.single, contains('納品条件、$revisedTerms'));
+    expect(spoken.single, isNot(contains('字幕あり')));
+    await ReadAloud.instance.stop();
   });
 
   // 画面ごとに、データが読み込まれて表示されたことの目印（読み込み中のままだと、はみ出しを見逃すため）。
