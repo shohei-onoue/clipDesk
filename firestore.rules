@@ -83,6 +83,16 @@ service cloud.firestore {
       );
     }
 
+    // 直接アップロードした本人が、承認される前に取り消せるか。
+    function canCancelDirect(req) {
+      return isEditor()
+        && req.get('source', null) == 'direct'
+        && req.uploaderId == request.auth.uid
+        && req.editorId == request.auth.uid
+        && req.status != 'posted'
+        && req.approvedVersion == null;
+    }
+
     match /requestSummaries/{requestId} {
       allow read: if isStaff();
       // 概要を作成するのはサーバーの同期処理だけ。
@@ -140,6 +150,30 @@ service cloud.firestore {
           'source', 'requesterId', 'requesterName', 'editorId', 'editorName', 'status', 'title',
           'brief', 'attachments', 'reviewReason', 'revisionNote', 'reviewRound',
           'submissionCount', 'approvedVersion', 'approvedAt', 'postedAt', 'createdAt', 'updatedAt']);
+
+      // 依頼のない動画の直接アップロード。承認する人が依頼者、アップロードした人が担当編集者になる。
+      allow create: if isEditor()
+        && request.resource.data.get('source', null) == 'direct'
+        && request.resource.data.uploaderId == request.auth.uid
+        && request.resource.data.editorId == request.auth.uid
+        && request.resource.data.requesterId != request.auth.uid
+        && exists(/databases/$(database)/documents/roles/$(request.resource.data.requesterId))
+        && request.resource.data.status in ['review', 'editing']
+        && request.resource.data.submissionCount == 1
+        && request.resource.data.approvedVersion == null
+        && request.resource.data.reviewRound == 0
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.attachments is list
+        && request.resource.data.attachments.size() == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/requests/$(requestId)/submissions/v1).data.path
+            .matches('direct/' + request.auth.uid + '/' + requestId + '/.*')
+        && request.resource.data.keys().hasOnly([
+          'source', 'uploaderId', 'requesterId', 'requesterName', 'editorId', 'editorName', 'status',
+          'title', 'brief', 'dueDate', 'attachments', 'reviewReason', 'revisionNote', 'reviewRound',
+          'submissionCount', 'approvedVersion', 'createdAt', 'updatedAt']);
 
       // 状態遷移ごとに「誰が」「どの状態から」「どの項目を」変えられるかを限定する。
       allow update: if signedIn()
@@ -236,6 +270,8 @@ service cloud.firestore {
         && (resource.data.status == 'posted'
           || (resource.data.status != 'posted' && resource.data.approvedVersion == null));
 
+      allow delete: if canCancelDirect(resource.data);
+
       // 提出動画の記録。依頼の更新と同時に、担当編集者だけが追加できる。
       match /submissions/{sid} {
         allow read: if canRead(get(/databases/$(database)/documents/requests/$(requestId)).data);
@@ -245,6 +281,16 @@ service cloud.firestore {
           && request.resource.data.version == getAfter(/databases/$(database)/documents/requests/$(requestId)).data.submissionCount
           && sid == 'v' + string(request.resource.data.version)
           && request.resource.data.path.matches('videos/' + requestId + '/.*');
+        // 直接アップロードの最初の1本。依頼の記録を作る書き込みと同時に、本人だけ。
+        allow create: if isEditor()
+          && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.get('source', null) == 'direct'
+          && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.editorId == request.auth.uid
+          && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.createdAt == request.time
+          && request.resource.data.uploadedBy == request.auth.uid
+          && request.resource.data.version == 1
+          && sid == 'v1'
+          && request.resource.data.path.matches('direct/' + request.auth.uid + '/' + requestId + '/.*');
+        allow delete: if canCancelDirect(get(/databases/$(database)/documents/requests/$(requestId)).data);
         // ライブラリに直接追加した動画の記録。記録（依頼）を作る書き込みと同時に、追加した本人だけ。
         allow create: if isRequester()
           && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.get('source', null) == 'library'
@@ -282,12 +328,59 @@ service cloud.firestore {
         // 管理者は、投稿済み（ライブラリ）の依頼の記録を、依頼と一緒に削除できる。
         allow delete: if isManager()
           && get(/databases/$(database)/documents/requests/$(requestId)).data.status == 'posted';
+        allow delete: if canCancelDirect(get(/databases/$(database)/documents/requests/$(requestId)).data);
         allow delete: if signedIn() && isRequester()
           && get(/databases/$(database)/documents/requests/$(requestId)).data.requesterId == request.auth.uid
           && (get(/databases/$(database)/documents/requests/$(requestId)).data.status == 'posted'
             || (get(/databases/$(database)/documents/requests/$(requestId)).data.status != 'posted'
               && get(/databases/$(database)/documents/requests/$(requestId)).data.approvedVersion == null));
       }
+      // 動画の再生位置を指定した指示。承認を頼まれた人（依頼者）が、承認待ちの最新版にだけ書ける。
+      // 「修正依頼」を送る（状態が変わる）と内容は固定し、担当の編集者が対応済みの印だけを付けられる。
+      match /comments/{cid} {
+        function parent() {
+          return get(/databases/$(database)/documents/requests/$(requestId)).data;
+        }
+        function annotatable(version) {
+          return isRequester()
+            && parent().requesterId == request.auth.uid
+            && parent().status == 'review'
+            && parent().approvedVersion == null
+            && parent().submissionCount == version;
+        }
+        function validBody(d) {
+          return d.text is string && d.text.size() > 0 && d.text.size() <= 1000
+            && d.startMs is int && d.startMs >= 0
+            && (d.endMs == null || (d.endMs is int && d.endMs > d.startMs));
+        }
+
+        allow read: if canRead(parent());
+        allow create: if annotatable(request.resource.data.version)
+          && validBody(request.resource.data)
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.resolved == false
+          && request.resource.data.keys().hasOnly(
+              ['version', 'startMs', 'endMs', 'text', 'authorId', 'resolved', 'createdAt', 'updatedAt']);
+        allow update: if annotatable(resource.data.version)
+          && resource.data.authorId == request.auth.uid
+          && validBody(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['startMs', 'endMs', 'text', 'updatedAt']);
+        allow update: if isEditor()
+          && parent().editorId == request.auth.uid
+          && parent().status in ['revision', 'needsInfo']
+          && parent().submissionCount == resource.data.version
+          && request.resource.data.resolved is bool
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['resolved']);
+        // 送る前の指示は、書いた本人が消せる。依頼の削除・取り消しと一緒にも消せる。
+        allow delete: if annotatable(resource.data.version) && resource.data.authorId == request.auth.uid;
+        allow delete: if isManager() && parent().status == 'posted';
+        allow delete: if signedIn() && isRequester()
+          && parent().requesterId == request.auth.uid
+          && (parent().status == 'posted' || parent().approvedVersion == null);
+        allow delete: if canCancelDirect(parent());
+      }
+
       // 問合せの履歴。編集者が問い合わせるたびに積み、依頼者が回答を書き足す。
       match /inquiries/{iid} {
         allow read: if canRead(get(/databases/$(database)/documents/requests/$(requestId)).data);
@@ -301,6 +394,7 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/requests/$(requestId)).data.requesterId == request.auth.uid
           && request.resource.data.answer is string
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer', 'answeredAt']);
+        allow delete: if canCancelDirect(get(/databases/$(database)/documents/requests/$(requestId)).data);
         // 管理者は、投稿済み（ライブラリ）の依頼の記録を、依頼と一緒に削除できる。
         allow delete: if isManager()
           && get(/databases/$(database)/documents/requests/$(requestId)).data.status == 'posted';

@@ -1,0 +1,9 @@
+{
+  "firestore": {
+    "rules": "rules/premigration/firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "rules/premigration/storage.rules"
+  }
+}

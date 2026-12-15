@@ -518,3 +518,93 @@ test('通知の宛先: スタッフは自分の名義だけ登録でき、本人
   await assertFails(deleteDoc(token(STAFF)));
   await assertSucceeds(deleteDoc(token(ED)));
 });
+
+// ---- 時間を指定した指示 ----
+const inReview = { editorId: ED, editorName: 'e', status: 'review', submissionCount: 1 };
+const comment = (over = {}) => ({
+  version: 1, startMs: 1000, endMs: null, text: '直してください', authorId: REQ, resolved: false,
+  createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...over,
+});
+const commentRef = (uid, id = 'c1') => doc(db(uid), 'requests', 'r1', 'comments', id);
+
+test('指示: 依頼者だけが、承認待ちの最新版に書ける', async () => {
+  await seed(newReq(inReview));
+  await assertFails(setDoc(commentRef(ED), comment({ authorId: ED })));
+  await assertFails(setDoc(commentRef(OTHER), comment({ authorId: OTHER })));
+  await assertFails(setDoc(commentRef(REQ), comment({ version: 2 })));
+  await assertFails(setDoc(commentRef(REQ), comment({ endMs: 1000 })));
+  await assertFails(setDoc(commentRef(REQ), comment({ text: '' })));
+  await assertFails(setDoc(commentRef(REQ), comment({ text: 'a'.repeat(1001) })));
+  await assertFails(setDoc(commentRef(REQ), comment({ resolved: true })));
+  await assertSucceeds(setDoc(commentRef(REQ), comment({ endMs: 2000 })));
+  await assertSucceeds(updateDoc(commentRef(REQ), { text: '直した', updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(commentRef(ED), { resolved: true }));
+  await assertSucceeds(getDoc(commentRef(ED)));
+  await assertFails(getDoc(commentRef(OTHER)));
+  await assertSucceeds(deleteDoc(commentRef(REQ)));
+});
+
+test('指示: 修正依頼のあとは内容を固定し、担当の編集者が対応済みを付ける', async () => {
+  await seed(newReq({ ...inReview, status: 'revision' }));
+  await env.withSecurityRulesDisabled(async (c) => {
+    await setDoc(doc(c.firestore(), 'requests', 'r1', 'comments', 'c1'), comment());
+  });
+  await assertFails(updateDoc(commentRef(REQ), { text: '書き換え', updatedAt: serverTimestamp() }));
+  await assertFails(setDoc(commentRef(REQ, 'c2'), comment()));
+  await assertFails(updateDoc(commentRef(ED2), { resolved: true }));
+  await assertFails(updateDoc(commentRef(ED), { text: '編集者の書き換え' }));
+  await assertSucceeds(updateDoc(commentRef(ED), { resolved: true }));
+});
+
+// ---- 直接アップロード ----
+const directReq = (over = {}) => ({
+  source: 'direct', uploaderId: ED, requesterId: REQ, requesterName: 'r', editorId: ED, editorName: 'e',
+  status: 'review', title: 't', brief, dueDate: null, attachments: [], reviewReason: null,
+  revisionNote: null, reviewRound: 0, submissionCount: 1, approvedVersion: null,
+  createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...over,
+});
+function createDirect(uid, over = {}, path = `direct/${uid}/r1/a.mp4`) {
+  const b = writeBatch(db(uid));
+  b.set(doc(db(uid), 'requests', 'r1'), directReq(over));
+  b.set(doc(db(uid), 'requests', 'r1', 'submissions', 'v1'),
+    { version: 1, name: 'a.mp4', path, size: 1, uploadedBy: uid, createdAt: serverTimestamp() });
+  return b;
+}
+
+test('直接アップロード: 本人名義で、ほかのスタッフに承認を頼む（通知と同時）', async () => {
+  await seed();
+  await assertFails(createDirect(ED, { requesterId: ED }).commit());
+  await assertFails(createDirect(ED, { requesterId: NOROLE }).commit());
+  await assertFails(createDirect(ED, { status: 'posted' }).commit());
+  await assertFails(createDirect(ED, { approvedVersion: 1 }).commit());
+  await assertFails(createDirect(ED, { editorId: ED2 }).commit());
+  await assertFails(createDirect(ED, {}, `direct/${ED2}/r1/a.mp4`).commit());
+  const b = createDirect(ED);
+  b.set(doc(db(ED), 'notifications', 'r1_review_1'), note('reviewRequested', { recipientId: REQ, actorId: ED }));
+  await assertSucceeds(b.commit());
+});
+
+test('直接アップロード: 承認前は、アップロードした本人が取り消せる', async () => {
+  await seed();
+  await assertSucceeds(createDirect(ED, { status: 'editing' }).commit());
+  await assertFails(deleteDoc(doc(db(ED2), 'requests', 'r1')));
+  const b = writeBatch(db(ED));
+  b.delete(doc(db(ED), 'requests', 'r1', 'submissions', 'v1'));
+  b.delete(doc(db(ED), 'requests', 'r1'));
+  await assertSucceeds(b.commit());
+});
+
+test('直接アップロードの動画: 本人が先に保存し、承認を頼まれた人が読める', async () => {
+  await seed();
+  const video = { contentType: 'video/mp4' };
+  const path = `direct/${ED}/r1/a.mp4`;
+  await assertFails(uploadBytes(ref(st(ED2), path), new Uint8Array(1), video));
+  await assertSucceeds(uploadBytes(ref(st(ED), path), new Uint8Array(1), video));
+  await assertFails(getBytes(ref(st(REQ), path)));
+  await assertSucceeds(createDirect(ED).commit());
+  await assertSucceeds(getBytes(ref(st(REQ), path)));
+  await assertFails(getBytes(ref(st(OTHER), path)));
+  // 記録ができたあとは、上書き・削除できない。
+  await assertFails(uploadBytes(ref(st(ED), path), new Uint8Array(2), video));
+  await assertFails(deleteObject(ref(st(ED), path)));
+});

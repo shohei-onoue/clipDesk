@@ -13,6 +13,7 @@ import '../data/services.dart';
 import '../data/storage_service.dart';
 import '../domain/brief.dart';
 import '../domain/request_status.dart';
+import '../domain/review_comment.dart';
 import '../domain/staff_access.dart';
 import '../domain/video_request.dart';
 import '../widgets/app_drawer.dart';
@@ -22,6 +23,7 @@ import '../widgets/role_builder.dart';
 import '../widgets/status_style.dart';
 import '../widgets/attachment_thumb.dart';
 import '../widgets/hold_to_cancel_button.dart';
+import '../widgets/review_view.dart';
 import '../widgets/save_menu.dart';
 import '../widgets/submission_player.dart';
 import '../widgets/video_player_dialog.dart';
@@ -142,6 +144,12 @@ class _BodyState extends State<_Body> {
   bool _choosingEditor = false;
 
   VideoRequest get q => widget.request;
+
+  /// 時間を指定した指示（全部の版）。画面の組み替えで購読し直さないように持っておく。
+  late final _comments = Services.repo.watchComments(q.id);
+
+  /// 動画の確認画面で、指示を入力している間は、周りの案内とボタンを隠す。
+  bool _composing = false;
 
   // 問合せ中の依頼者が、ダイアログで直した内容（再送信するまでは画面の中だけ）。
   Brief? _briefEdit;
@@ -621,7 +629,106 @@ class _BodyState extends State<_Body> {
         type: FileType.video, webOptions: uploadPickerWebOptions);
     if (picked == null) return;
     final file = await UploadFile.fromPicked(picked);
-    if (mounted) await _submitPickedVideo(file);
+    if (mounted && await _confirmUnresolved()) await _submitPickedVideo(file);
+  }
+
+  /// 「対応済み」になっていない指示が残っていたら、そのまま提出するかを確かめる。
+  Future<bool> _confirmUnresolved() async {
+    if (q.status != RequestStatus.revision) return true;
+    var left = 0;
+    try {
+      final all = await Services.repo.watchComments(q.id).first;
+      left = all
+          .where((c) => c.version == q.submissionCount && !c.resolved)
+          .length;
+    } catch (_) {
+      // 指示を読めないときは、提出を止めない。
+    }
+    if (left == 0) return true;
+    if (!mounted) return false;
+    return _confirm('未対応の指示が$left件あります', 'このまま動画を提出しますか？', '提出する');
+  }
+
+  Future<bool> _confirm(String title, String message, String ok) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.ink,
+          title: Text(title, style: AppText.dark(18)),
+          content:
+              Text(message, style: AppText.dark(14, weight: FontWeight.w400)),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text('キャンセル', style: AppText.dark(14))),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child:
+                    Text(ok, style: AppText.dark(14, color: AppColors.amber))),
+          ],
+        ),
+      ) ??
+      false;
+
+  /// 「修正依頼」。時間を指定した指示があれば、まとめて送る（全体への補足は任意）。
+  Future<void> _sendRevision(List<ReviewComment> comments) async {
+    String? text;
+    String? notice;
+    if (comments.isEmpty) {
+      // 指示がないときは、修正の内容を入力する（問合せと同じ入力ダイアログ）。
+      text = await _askText('修正の依頼', '修正してほしい内容を入力（音声でも入力できます）');
+    } else {
+      final note = await showVoiceMessageDialog(context,
+          title: '修正の依頼（指示${comments.length}件）',
+          hint: '全体への補足があれば入力（なくても送れます）');
+      if (note == null) return;
+      text = revisionSummary(comments, note: note);
+      // 通知は短くする。内容は、依頼の画面で読む。
+      notice = [
+        '時間を指定した指示が${comments.length}件あります。',
+        if (note.isNotEmpty) note,
+      ].join('\n');
+    }
+    if (text == null || !mounted) return;
+    await _run(
+        () => Services.repo.requestRevision(
+            requestId: q.id,
+            uid: widget.uid,
+            instruction: text!,
+            notice: notice),
+        done: '修正指示を送りました');
+  }
+
+  Future<void> _approve(List<ReviewComment> comments) async {
+    if (comments.isNotEmpty &&
+        !await _confirm('指示が${comments.length}件あります',
+            '指示を送らずに承認しますか？修正してほしいときは「修正依頼」を選んでください。', '承認する')) {
+      return;
+    }
+    if (!mounted) return;
+    var cleaned = true;
+    final ok = await _run(
+        () async => cleaned =
+            await Services.repo.approve(requestId: q.id, uid: widget.uid),
+        done: '承認しました。編集者へ通知しました');
+    if (ok && !cleaned && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('エラー：添付素材の一部を削除できませんでした。通信を確認して、しばらくしてからお問い合わせください')));
+    }
+  }
+
+  /// アップロードした本人が、承認前の直接アップロードを取り消す。
+  Future<void> _cancelUpload() async {
+    if (!await _confirm('アップロードを取り消しますか？', '動画と指示を削除します。元には戻せません。', '取り消す')) {
+      return;
+    }
+    if (!mounted) return;
+    final nav = Navigator.of(context);
+    await _run(() async {
+      await Services.repo.cancelDirectUpload(requestId: q.id, uid: widget.uid);
+      nav.pushNamedAndRemoveUntil(
+          '/home', (route) => route.settings.name == '/menu');
+    }, done: 'アップロードを取り消しました');
   }
 
   Future<void> _submitPickedVideo(UploadFile file) async {
@@ -675,6 +782,9 @@ class _BodyState extends State<_Body> {
         return '${_honorific(asker, '編集者')}より依頼内容の問い合わせが届いています。';
       case RequestStatus.editing:
         // 受注した編集者本人と、依頼者で言い方を分ける。
+        if (q.directUpload) {
+          return _isAssignee ? 'あなたがアップロードした編集中の動画です。' : '$editorの編集中の動画です。';
+        }
         if (_isEditor && _isAssignee) return 'あなたが受注した案件です。';
         if (!_isEditor && q.requesterId == widget.uid) {
           return '$editorが編集を承諾しました。';
@@ -709,6 +819,13 @@ class _BodyState extends State<_Body> {
     // 依頼者本人は、承認前（投稿済みでない）なら依頼を取り消せる。
     final canCancel = !_isEditor &&
         q.requesterId == widget.uid &&
+        !q.directUpload &&
+        s != RequestStatus.posted &&
+        !q.approved;
+
+    // 直接アップロードした本人は、承認前ならアップロードを取り消せる。
+    final canCancelUpload = q.directUpload &&
+        _isAssignee &&
         s != RequestStatus.posted &&
         !q.approved;
 
@@ -738,8 +855,8 @@ class _BodyState extends State<_Body> {
     final Widget infoCard = DetailCard(
         speech: [
           'タイトル、${_b.title}',
-          '納期、${dateText(_due)}',
-          '長さ、$length',
+          if (!q.directUpload) '納期、${dateText(_due)}',
+          if (!q.directUpload) '長さ、$length',
           '担当、$editorLabel',
         ].join('。'),
         children: [
@@ -748,8 +865,11 @@ class _BodyState extends State<_Body> {
                   ? (_) => _editBrief('タイトル', _b.title,
                       required: true, apply: (b, v) => b.copyWith(title: v))
                   : null),
-          InfoRow('納期', dateText(_due), onEdit: editable ? _editDue : null),
-          InfoRow('長さ', length),
+          // 直接アップロードした動画には、指示書の項目（納期・長さ）がない。
+          if (!q.directUpload) ...[
+            InfoRow('納期', dateText(_due), onEdit: editable ? _editDue : null),
+            InfoRow('長さ', length),
+          ],
           InfoRow('担当', editorLabel),
           if (Services.migratedBackend &&
               widget.manager &&
@@ -771,8 +891,7 @@ class _BodyState extends State<_Body> {
     if (widget.docsOnly) {
       return Column(children: [
         infoCard,
-        SizedBox(height: r.y(10)),
-        briefCard,
+        if (!q.directUpload) ...[SizedBox(height: r.y(10)), briefCard],
       ]);
     }
     final Widget attachCard = q.approved
@@ -874,37 +993,27 @@ class _BodyState extends State<_Body> {
             ),
           ]);
     // 依頼者の動画確認の、画面下のボタン：「修正依頼」「承認する」、その下に「依頼を取り消す」。
-    final reviewButtons = ActionRow(flexes: [
-      2,
-      2,
-      if (canCancel) 1
-    ], children: [
-      DetailButton('修正依頼', AppColors.white, _busy, () async {
-        // 修正の内容は、ダイアログで入力する（問合せと同じ入力ダイアログ。音声入力もできる）。
-        final t = await _askText('修正の依頼', '修正してほしい内容を入力（音声でも入力できます）',
-            sendLabel: '送信');
-        if (t == null) return;
-        await _run(
-            () => repo.requestRevision(
-                requestId: q.id, uid: widget.uid, instruction: t),
-            done: '修正指示を送りました');
-      }),
-      DetailButton('承認する', AppColors.blue, _busy, () async {
-        var cleaned = true;
-        final ok = await _run(
-            () async =>
-                cleaned = await repo.approve(requestId: q.id, uid: widget.uid),
-            done: '承認しました。編集者へ通知しました');
-        if (ok && !cleaned && context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content:
-                  Text('エラー：添付素材の一部を削除できませんでした。通信を確認して、しばらくしてからお問い合わせください')));
-        }
-      }),
-      // 幅は 修正依頼：承認する：依頼取消 ＝ 2：2：1（中・大は縦に積む）。
-      if (canCancel)
-        HoldToCancelButton(busy: _busy, onConfirmed: _cancelRequest),
-    ]);
+    final reviewButtons = StreamBuilder<List<ReviewComment>>(
+      stream: _comments,
+      builder: (context, snap) {
+        final comments = [
+          for (final c in snap.data ?? const <ReviewComment>[])
+            if (c.version == q.submissionCount) c
+        ];
+        return ActionRow(flexes: [
+          2,
+          2,
+          if (canCancel) 1
+        ], children: [
+          DetailButton(comments.isEmpty ? '修正依頼' : '修正依頼（${comments.length}）',
+              AppColors.white, _busy, () => _sendRevision(comments)),
+          DetailButton('承認する', AppColors.blue, _busy, () => _approve(comments)),
+          // 幅は 修正依頼：承認する：依頼取消 ＝ 2：2：1（中・大は縦に積む）。
+          if (canCancel)
+            HoldToCancelButton(busy: _busy, onConfirmed: _cancelRequest),
+        ]);
+      },
+    );
 
     final list = ListView(
       padding: EdgeInsets.fromLTRB(r.x(14), r.x(16), r.x(14), r.x(16)),
@@ -928,8 +1037,11 @@ class _BodyState extends State<_Body> {
             ),
           ),
         SizedBox(height: r.x(16)),
+        // 修正する編集者には、時間を指定した指示を先頭に出す。
+        if (!videoLayout && s != RequestStatus.posted)
+          _InstructionCard(request: q, uid: widget.uid),
         if (!videoLayout) ...[infoCard, SizedBox(height: r.y(10))],
-        if (!videoLayout) ...[
+        if (!videoLayout && !q.directUpload) ...[
           briefCard,
           SizedBox(height: r.y(10)),
           attachCard,
@@ -941,6 +1053,8 @@ class _BodyState extends State<_Body> {
             (s == RequestStatus.review ||
                 s == RequestStatus.revision ||
                 s == RequestStatus.posted ||
+                // 直接アップロードした動画は、編集中でも出す。
+                q.directUpload ||
                 // 修正の依頼への問合せ中も、修正を依頼された動画と「！」を見られるようにする。
                 (s == RequestStatus.needsInfo && q.inquiryFromRevision)))
           _Submissions(request: q, uid: widget.uid),
@@ -948,41 +1062,75 @@ class _BodyState extends State<_Body> {
           SizedBox(height: r.x(16)),
           HoldToCancelButton(busy: _busy, onConfirmed: _cancelRequest),
         ],
+        if (canCancelUpload)
+          Align(
+            alignment: Alignment.center,
+            child: TextButton.icon(
+              onPressed: _busy ? null : _cancelUpload,
+              style: TextButton.styleFrom(
+                  foregroundColor: AppColors.white,
+                  minimumSize: const Size(44, 44)),
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('アップロードを取り消す'),
+            ),
+          ),
       ],
     );
     if (videoLayout) {
       // 依頼者の動画確認：動画の再生エリアを、メッセージとボタンの間いっぱいに広げる（画面を開いたあとに再生）。
       // 基本情報・指示書・添付資料は、右下の資料アイコンから開くダイアログにまとめる。
+      void openDocs() => showDialog<void>(
+            context: context,
+            builder: (ctx) => _DocsDialog(children: [
+              infoCard,
+              if (!q.directUpload) ...[
+                SizedBox(height: r.y(10)),
+                briefCard,
+                SizedBox(height: r.y(10)),
+                attachCard,
+              ],
+            ]),
+          );
       return Column(children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(r.x(14), r.x(16), r.x(14), 0),
-          child: _noticeBar(),
+        // 指示の入力中は隠す。Visibility で場所を保ち、動画を作り直さない。
+        Visibility(
+          visible: !_composing,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(r.x(14), r.x(8), r.x(14), 0),
+            child: _noticeBar(),
+          ),
         ),
         Expanded(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(r.x(14), r.x(16), r.x(14), r.x(8)),
+            padding: EdgeInsets.fromLTRB(r.x(14), r.x(8), r.x(14), r.x(4)),
+            // 動画の下から、その時間への指示を書ける。
             child: SubmissionPlayer(
                 request: q,
                 expand: true,
-                onDocs: () => showDialog<void>(
-                      context: context,
-                      builder: (ctx) => _DocsDialog(children: [
-                        infoCard,
-                        SizedBox(height: r.y(10)),
-                        briefCard,
-                        SizedBox(height: r.y(10)),
-                        attachCard,
-                      ]),
+                onDocs: openDocs,
+                pickedBuilder: (context, submission) => ReviewView(
+                      key: ValueKey(submission.path),
+                      request: q,
+                      uid: widget.uid,
+                      submission: submission,
+                      onDocs: openDocs,
+                      onComposing: (v) {
+                        if (mounted) setState(() => _composing = v);
+                      },
                     )),
           ),
         ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(r.x(14), r.x(8), r.x(14), r.x(12)),
-          child: reviewing
-              ? reviewButtons
-              : (canCancel
-                  ? HoldToCancelButton(busy: _busy, onConfirmed: _cancelRequest)
-                  : const SizedBox.shrink()),
+        Visibility(
+          visible: !_composing,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(r.x(14), r.x(8), r.x(14), r.x(12)),
+            child: reviewing
+                ? reviewButtons
+                : (canCancel
+                    ? HoldToCancelButton(
+                        busy: _busy, onConfirmed: _cancelRequest)
+                    : const SizedBox.shrink()),
+          ),
         ),
       ]);
     }
@@ -1036,7 +1184,8 @@ class _BodyState extends State<_Body> {
           padding: EdgeInsets.fromLTRB(r.x(14), r.x(8), r.x(14), r.x(12)),
           child: ActionRow(children: [
             // 修正の依頼の内容は、問合せで確認できる（新規依頼の問合せと同じ流れ）。
-            if (s == RequestStatus.revision)
+            // 直接アップロードには指示書がないので、問合せは出さない。
+            if (s == RequestStatus.revision && !q.directUpload)
               DetailButton('問合せ', AppColors.white, _busy, _askRequester),
             DetailButton('動画を提出', AppColors.blue, _busy, _pickAndSubmit),
           ]),
@@ -1061,6 +1210,70 @@ class _BodyState extends State<_Body> {
         ]),
       ),
     ]);
+  }
+}
+
+/// 時間を指定した指示の件数と、動画を見ながら確認する入口。指示がなければ何も出さない。
+/// 依頼者が送る前（承認待ち）の指示は、書いている本人の画面にだけ出る。
+class _InstructionCard extends StatefulWidget {
+  const _InstructionCard({required this.request, required this.uid});
+  final VideoRequest request;
+  final String uid;
+
+  @override
+  State<_InstructionCard> createState() => _InstructionCardState();
+}
+
+class _InstructionCardState extends State<_InstructionCard> {
+  VideoRequest get request => widget.request;
+  String get uid => widget.uid;
+
+  /// この部品だけで購読する（画面の下のボタンと共有すると、付け替えたときに値が届かない）。
+  late final _comments = Services.repo.watchComments(request.id);
+
+  @override
+  Widget build(BuildContext context) {
+    final r = context.r;
+    // 送る前の指示は、相手には見せない。
+    if (request.status == RequestStatus.review && !request.approved) {
+      return const SizedBox.shrink();
+    }
+    return StreamBuilder<List<ReviewComment>>(
+      stream: _comments,
+      builder: (context, snap) {
+        final list = [
+          for (final c in snap.data ?? const <ReviewComment>[])
+            if (c.version == request.submissionCount) c
+        ];
+        if (list.isEmpty) return const SizedBox.shrink();
+        final done = list.where((c) => c.resolved).length;
+        return Padding(
+          padding: EdgeInsets.only(bottom: r.y(10)),
+          child: DetailCard(children: [
+            Text('時間を指定した指示', style: AppText.dark(r.x(16))),
+            const SizedBox(height: AppSpace.s2),
+            Text('指示 ${list.length}件（対応済み $done件）',
+                style: AppText.dark(r.x(14), weight: FontWeight.w400)),
+            const SizedBox(height: AppSpace.s3),
+            DetailButton('動画を見ながら確認する', AppColors.blue, false, () async {
+              final subs =
+                  await Services.repo.watchSubmissions(request.id).first;
+              if (!context.mounted) return;
+              for (final s in subs) {
+                if (s.version == request.submissionCount) {
+                  await showReviewDialog(context,
+                      request: Services.repo.watchRequest(request.id),
+                      initial: request,
+                      uid: uid,
+                      submission: s);
+                  return;
+                }
+              }
+            }),
+          ]),
+        );
+      },
+    );
   }
 }
 
@@ -1110,14 +1323,22 @@ class _Submissions extends StatelessWidget {
             stream: Services.repo.watchRevisions(request.id),
             builder: (context, revSnap) {
               final revisions = revSnap.data ?? const <int, String>{};
-              return _card(context, r, access, subs, revisions);
+              return StreamBuilder<List<ReviewComment>>(
+                  stream: Services.repo.watchComments(request.id),
+                  builder: (context, noteSnap) {
+                    final counts = <int, int>{};
+                    for (final c in noteSnap.data ?? const <ReviewComment>[]) {
+                      counts[c.version] = (counts[c.version] ?? 0) + 1;
+                    }
+                    return _card(context, r, access, subs, revisions, counts);
+                  });
             });
       },
     );
   }
 
   Widget _card(BuildContext context, Responsive r, StaffAccess? access,
-      List<Submission> subs, Map<int, String> revisions) {
+      List<Submission> subs, Map<int, String> revisions, Map<int, int> counts) {
     {
       {
         return DetailCard(children: [
@@ -1136,7 +1357,10 @@ class _Submissions extends StatelessWidget {
               leading: const Icon(Icons.play_circle_outline),
               title: Text('${s.version == 1 ? '初稿' : '修正動画'}（v${s.version}）',
                   style: AppText.dark(14, weight: FontWeight.w400)),
-              subtitle: Text(s.name,
+              subtitle: Text(
+                  counts[s.version] == null
+                      ? s.name
+                      : '指示${counts[s.version]}件・${s.name}',
                   style: AppText.dark(12,
                       weight: FontWeight.w400,
                       color: AppColors.white.withValues(alpha: 0.7))),
@@ -1179,8 +1403,11 @@ class _Submissions extends StatelessWidget {
                     ),
                   ),
               ]),
-              onTap: () => showVideoDialog(context,
-                  path: s.path, title: '${request.brief.title} v${s.version}'),
+              onTap: () => showReviewDialog(context,
+                  request: Services.repo.watchRequest(request.id),
+                  initial: request,
+                  uid: uid,
+                  submission: s),
             ),
         ]);
       }

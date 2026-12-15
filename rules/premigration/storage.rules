@@ -1,0 +1,103 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function roleOf(uid) {
+      return firestore.get(/databases/(default)/documents/roles/$(uid)).data.role;
+    }
+    function hasRole(r) {
+      return signedIn()
+        && firestore.exists(/databases/(default)/documents/roles/$(request.auth.uid))
+        && roleOf(request.auth.uid) in ['staff', 'requester', 'editor'];
+    }
+    function isStaff() { return hasRole('editor') || hasRole('requester'); }
+    function req(requestId) {
+      return firestore.get(/databases/(default)/documents/requests/$(requestId)).data;
+    }
+    function reqExists(requestId) {
+      return firestore.exists(/databases/(default)/documents/requests/$(requestId));
+    }
+    // 管理者は、投稿済み（ライブラリ）の依頼の動画を削除できる。
+    function managerDeletes(requestId) {
+      return signedIn()
+        && firestore.exists(/databases/(default)/documents/roles/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/roles/$(request.auth.uid)).data.get('manager', false) == true
+        && reqExists(requestId)
+        && req(requestId).status == 'posted';
+    }
+    // 1ファイルの上限（暫定 500MB。FigJamで未確定、lib/data/storage_service.dart と揃える）
+    function sizeOk() { return request.resource.size <= 500 * 1024 * 1024; }
+
+    // 依頼者が添付する動画・参考資料。依頼の作成前にアップロードするため、
+    // 依頼者本人のフォルダにだけ書ける。編集者は担当（または未割り当て）の依頼のものだけ読める。
+    match /uploads/{uid}/{requestId}/{file} {
+      allow create, update: if hasRole('requester') && request.auth.uid == uid && sizeOk()
+        && (request.resource.contentType.matches('video/.*')
+          || request.resource.contentType.matches('image/.*')
+          || request.resource.contentType.matches('audio/.*')
+          || request.resource.contentType == 'application/pdf'
+          || request.resource.contentType == 'application/octet-stream');
+      // 承認後、依頼者が添付素材を削除する（承認された動画だけを残す）。
+      // 受付待ちの間は、依頼者が添付を差し替え・削除できる。
+      allow delete: if hasRole('requester') && request.auth.uid == uid
+        && reqExists(requestId)
+        && req(requestId).requesterId == request.auth.uid
+        && (req(requestId).approvedVersion != null
+          || req(requestId).status == 'pending');
+      allow read: if signedIn() && (
+        request.auth.uid == uid || isStaff());
+    }
+
+    // ライブラリに直接追加する完成動画（と静止画）。追加した本人のフォルダにだけ書ける。
+    // 記録（requests）を作ったあとは、上書きできない。
+    match /library/{uid}/{requestId}/{file} {
+      allow create, update: if hasRole('requester') && request.auth.uid == uid && sizeOk()
+        && !reqExists(requestId)
+        && (request.resource.contentType.matches('video/.*')
+          || (file == 'thumb.jpg' && request.resource.contentType == 'image/jpeg'));
+      allow delete: if hasRole('requester') && request.auth.uid == uid;
+      allow delete: if managerDeletes(requestId);
+      allow read: if signedIn() && isStaff();
+    }
+
+    // 依頼のない動画の直接アップロード。記録（requests）を作る前に、本人のフォルダへ保存する。
+    match /direct/{uid}/{requestId}/{file} {
+      allow create, update: if hasRole('editor') && request.auth.uid == uid && sizeOk()
+        && !reqExists(requestId)
+        && (request.resource.contentType.matches('video/.*')
+          || (file == 'thumb.jpg' && request.resource.contentType == 'image/jpeg'));
+      // アップロードした本人：記録がない（保存の失敗・取り消し）ときだけ。
+      allow delete: if hasRole('editor') && request.auth.uid == uid && !reqExists(requestId);
+      // 依頼者（承認した人）：後の版を承認したときと、投稿済みの依頼を削除するとき。
+      allow delete: if hasRole('requester') && reqExists(requestId)
+        && req(requestId).requesterId == request.auth.uid
+        && req(requestId).get('uploaderId', null) == uid
+        && ((req(requestId).approvedVersion != null && req(requestId).approvedVersion != 1)
+          || req(requestId).status == 'posted');
+      allow delete: if managerDeletes(requestId);
+      // 移行前は、依頼の動画（videos/）と同じく、記録ができたあとはスタッフ全員が見られる。
+      allow read: if isStaff() && (request.auth.uid == uid
+        || (reqExists(requestId) && req(requestId).get('uploaderId', null) == uid));
+    }
+
+    // 編集者が提出する初稿・修正動画。担当編集者が編集中／修正の間だけ書ける。
+    match /videos/{requestId}/{version}/{file} {
+      allow create, update: if hasRole('editor') && reqExists(requestId) && sizeOk()
+        && req(requestId).editorId == request.auth.uid
+        && (req(requestId).status == 'editing' || req(requestId).status == 'revision')
+        && (request.resource.contentType.matches('video/.*')
+          // 一覧に出す静止画サムネイル（動画の最初の1コマ）。
+          || (file == 'thumb.jpg' && request.resource.contentType == 'image/jpeg'));
+      allow delete: if managerDeletes(requestId);
+      // 承認後、依頼者が、承認されなかった提出動画を削除する。承認された版は消せない。
+      allow delete: if hasRole('requester') && reqExists(requestId)
+        && req(requestId).requesterId == request.auth.uid
+        && ((req(requestId).approvedVersion != null
+            && version != 'v' + string(req(requestId).approvedVersion))
+          // 投稿済み（ライブラリ）の依頼を削除するときは、承認された版も消せる。
+          || req(requestId).status == 'posted');
+      allow read: if signedIn() && reqExists(requestId) && (
+        req(requestId).requesterId == request.auth.uid || isStaff());
+    }
+  }
+}

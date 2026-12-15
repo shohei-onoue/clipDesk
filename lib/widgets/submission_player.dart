@@ -15,7 +15,15 @@ import 'video_autoplay.dart';
 /// そうでなければ最新の版を出す。右下の資料アイコンで、依頼の情報を開く（[onDocs]）。
 class SubmissionPlayer extends StatelessWidget {
   const SubmissionPlayer(
-      {super.key, required this.request, this.onDocs, this.expand = false});
+      {super.key,
+      required this.request,
+      this.onDocs,
+      this.expand = false,
+      this.pickedBuilder});
+
+  /// 指定すると、出す版が決まったあとの表示を差し替える（時間指定の指示の画面など）。
+  final Widget Function(BuildContext context, Submission submission)?
+      pickedBuilder;
   final VideoRequest request;
 
   /// true なら、置かれた場所の高さいっぱいに広げる（Expanded の中で使う）。
@@ -38,6 +46,8 @@ class SubmissionPlayer extends StatelessWidget {
             pick = s;
           }
         }
+        final build = pickedBuilder;
+        if (pick != null && build != null) return build(context, pick);
         return _Frame(
           // 動画があるときは、資料アイコンを操作列の右端に置く。動画がないときだけ、右下に重ねる。
           onDocs: pick == null ? onDocs : null,
@@ -103,6 +113,92 @@ class _Frame extends StatelessWidget {
   }
 }
 
+/// [VideoPanel] を外から操作するための窓口（再生位置の読み取り・停止・移動・区間の再生）。
+class VideoPanelController {
+  /// 今の再生位置（ミリ秒）。
+  final position = ValueNotifier<int>(0);
+
+  /// 動画の長さ（ミリ秒）。読み込めるまでは 0。
+  final duration = ValueNotifier<int>(0);
+
+  _VideoPanelState? _state;
+
+  /// 一時停止して、止まった位置を返す。
+  Future<int> pause() async {
+    final s = _state;
+    if (s != null && s._c != null) await s._pause();
+    return position.value;
+  }
+
+  Future<void> seek(int ms) async {
+    position.value = ms;
+    await _state?._seekTo(ms);
+  }
+
+  /// [start] から再生して、[end] で止める。
+  Future<void> playRange(int start, int end) async =>
+      _state?._playRange(start, end);
+
+  void dispose() {
+    position.dispose();
+    duration.dispose();
+  }
+}
+
+/// 再生位置のバーに重ねる印（指示の位置）。[endMs] があれば、その範囲を塗る。
+typedef VideoMarker = ({int startMs, int? endMs});
+
+class _MarkerTrackShape extends RectangularSliderTrackShape {
+  const _MarkerTrackShape(this.markers, this.totalMs, this.color);
+  final List<VideoMarker> markers;
+  final double totalMs;
+  final Color color;
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset, {
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation,
+    required Offset thumbCenter,
+    Offset? secondaryOffset,
+    bool isEnabled = false,
+    bool isDiscrete = false,
+    required TextDirection textDirection,
+  }) {
+    super.paint(context, offset,
+        parentBox: parentBox,
+        sliderTheme: sliderTheme,
+        enableAnimation: enableAnimation,
+        thumbCenter: thumbCenter,
+        secondaryOffset: secondaryOffset,
+        isEnabled: isEnabled,
+        isDiscrete: isDiscrete,
+        textDirection: textDirection);
+    if (totalMs <= 0) return;
+    final rect = getPreferredRect(
+        parentBox: parentBox,
+        offset: offset,
+        sliderTheme: sliderTheme,
+        isEnabled: isEnabled,
+        isDiscrete: isDiscrete);
+    double x(int ms) => rect.left + rect.width * (ms / totalMs).clamp(0.0, 1.0);
+    final paint = Paint()..color = color;
+    for (final m in markers) {
+      final left = x(m.startMs);
+      final end = m.endMs;
+      // 範囲はバーの下寄りに帯、1点は縦の目印。
+      context.canvas.drawRect(
+          end == null
+              ? Rect.fromLTWH(left - 2, rect.center.dy - 7, 4, 14)
+              : Rect.fromLTRB(left, rect.bottom + 2,
+                  x(end) < left + 4 ? left + 4 : x(end), rect.bottom + 7),
+          paint);
+    }
+  }
+}
+
 /// 動画の再生パネル：動画、再生位置のバー（赤＋白い丸、ドラッグで移動）、
 /// 再生・一時停止・秒数・題名。依頼確認画面の上部と、動画のダイアログで使う。
 class VideoPanel extends StatefulWidget {
@@ -111,8 +207,20 @@ class VideoPanel extends StatefulWidget {
       required this.path,
       required this.title,
       this.onDocs,
-      this.audio = false});
+      this.audio = false,
+      this.controller,
+      this.markers = const [],
+      this.showTitle = true});
   final String path;
+
+  /// 外から再生を操作するとき。
+  final VideoPanelController? controller;
+
+  /// 再生位置のバーに出す印。
+  final List<VideoMarker> markers;
+
+  /// false なら、操作列の下の題名を出さない（高さが足りない画面向け）。
+  final bool showTitle;
 
   /// 音声だけのファイル。映像の代わりに音符を出す。
   final bool audio;
@@ -162,10 +270,37 @@ class _VideoPanelState extends State<VideoPanel> {
   /// 一時停止した位置（ミリ秒）。最後まで再生したあとは null。
   double? _pausedAt;
 
+  /// 区間の再生を止める位置。区間の再生中でなければ null。
+  int? _rangeEnd;
+
   @override
   void initState() {
     super.initState();
+    widget.controller?._state = this;
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant VideoPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    widget.controller?._state = this;
+  }
+
+  Future<void> _seekTo(int ms) async {
+    final c = _c;
+    if (c == null) return;
+    _rangeEnd = null;
+    await c.seekTo(Duration(milliseconds: ms));
+    if (!mounted) return;
+    setState(() => _posMs = ms.toDouble());
+    if (!_wantPlay) _pausedAt = ms.toDouble();
+  }
+
+  Future<void> _playRange(int start, int end) async {
+    if (_c == null) return;
+    await _seekTo(start);
+    await _play();
+    _rangeEnd = end;
   }
 
   Future<void> _load({bool autoplay = true}) async {
@@ -179,6 +314,7 @@ class _VideoPanelState extends State<VideoPanel> {
       }
       c.addListener(() => _guard(c));
       setState(() => _c = c);
+      widget.controller?.duration.value = c.value.duration.inMilliseconds;
       _tick = Timer.periodic(const Duration(milliseconds: 200), (_) => _sync());
       if (!autoplay) {
         _wantPlay = false;
@@ -206,6 +342,13 @@ class _VideoPanelState extends State<VideoPanel> {
     final ended = total > 0 && (p?.inMilliseconds ?? 0) >= total - 50;
     final playing = c.value.isPlaying && !ended;
     final ms = (p?.inMilliseconds ?? 0).toDouble();
+    widget.controller?.position.value = ms.round();
+    final stopAt = _rangeEnd;
+    if (stopAt != null && ms >= stopAt) {
+      _rangeEnd = null;
+      await _pause();
+      return;
+    }
     if (ms != _posMs || playing != _playing) {
       setState(() {
         _posMs = ms;
@@ -215,6 +358,7 @@ class _VideoPanelState extends State<VideoPanel> {
   }
 
   Future<void> _play() async {
+    _rangeEnd = null;
     _wantPlay = true;
     _pausedAt = null;
     final c = _c!;
@@ -228,6 +372,7 @@ class _VideoPanelState extends State<VideoPanel> {
   }
 
   Future<void> _pause() async {
+    _rangeEnd = null;
     _wantPlay = false;
     await _c!.pause();
     _pausedAt = (await _c!.position)?.inMilliseconds.toDouble();
@@ -236,6 +381,7 @@ class _VideoPanelState extends State<VideoPanel> {
 
   @override
   void dispose() {
+    if (widget.controller?._state == this) widget.controller?._state = null;
     _tick?.cancel();
     _c?.dispose();
     super.dispose();
@@ -285,7 +431,8 @@ class _VideoPanelState extends State<VideoPanel> {
                 overlayColor:
                     AppColors.on(Colors.black).withValues(alpha: 0.16),
                 thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                trackShape: const RectangularSliderTrackShape(),
+                trackShape:
+                    _MarkerTrackShape(widget.markers, total, AppColors.amber),
               ),
               child: SizedBox(
                 height: 24,
@@ -293,16 +440,21 @@ class _VideoPanelState extends State<VideoPanel> {
                   min: 0,
                   max: total > 0 ? total : 1,
                   value: pos,
-                  onChangeStart: (x) => setState(() => _drag = x),
+                  onChangeStart: (x) {
+                    _rangeEnd = null;
+                    setState(() => _drag = x);
+                  },
                   onChanged: total > 0
                       ? (x) {
                           setState(() => _drag = x);
+                          widget.controller?.position.value = x.round();
                           c.seekTo(Duration(milliseconds: x.round()));
                         }
                       : null,
                   onChangeEnd: (x) async {
                     await c.seekTo(Duration(milliseconds: x.round()));
                     _posMs = x;
+                    widget.controller?.position.value = x.round();
                     if (!_wantPlay) _pausedAt = x;
                     if (mounted) setState(() => _drag = null);
                   },
@@ -343,18 +495,19 @@ class _VideoPanelState extends State<VideoPanel> {
                 ),
             ]),
             // 動画の題名：操作列の下に1行（依頼時のタイトル）。
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: Row(children: [
-                Expanded(
-                  child: Text(widget.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          AppText.dark(14, color: AppColors.on(Colors.black))),
-                ),
-              ]),
-            ),
+            if (widget.showTitle)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(widget.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.dark(14,
+                            color: AppColors.on(Colors.black))),
+                  ),
+                ]),
+              ),
           ]);
         },
       ),
