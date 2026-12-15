@@ -9,6 +9,7 @@ import 'package:rxdart/rxdart.dart';
 import '../domain/brief.dart';
 import '../domain/home_logic.dart';
 import '../domain/request_status.dart';
+import '../domain/review_comment.dart';
 import '../domain/staff_access.dart';
 import '../domain/video_request.dart';
 import 'storage_service.dart';
@@ -443,6 +444,111 @@ class RequestRepository {
                   (d.data()['instruction'] as String?) ?? ''
           });
 
+  /// 動画の再生位置を指定した指示（全部の版。動画の頭から順）。
+  Stream<List<ReviewComment>> watchComments(String id) => _requests
+      .doc(id)
+      .collection('comments')
+      .snapshots()
+      .map((q) => sortComments(
+          [for (final d in q.docs) ReviewComment.fromDoc(d.id, d.data())]));
+
+  /// 指示を1件書き足す。承認を依頼された人が、承認待ちの最新版にだけ書ける。
+  Future<void> addComment({
+    required String requestId,
+    required String uid,
+    required int version,
+    required int startMs,
+    int? endMs,
+    required String text,
+  }) async {
+    final body = _validComment(startMs, endMs, text);
+    await _checkAnnotatable(requestId, uid, version);
+    await _requests.doc(requestId).collection('comments').add({
+      'version': version,
+      'startMs': startMs,
+      'endMs': endMs,
+      'text': body,
+      'authorId': uid,
+      'resolved': false,
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// 送る前の指示を直す。
+  Future<void> updateComment({
+    required String requestId,
+    required String uid,
+    required ReviewComment comment,
+    required int startMs,
+    int? endMs,
+    required String text,
+  }) async {
+    final body = _validComment(startMs, endMs, text);
+    await _checkAnnotatable(requestId, uid, comment.version);
+    await _requests
+        .doc(requestId)
+        .collection('comments')
+        .doc(comment.id)
+        .update({
+      'startMs': startMs,
+      'endMs': endMs,
+      'text': body,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// 送る前の指示を消す。
+  Future<void> deleteComment({
+    required String requestId,
+    required String uid,
+    required ReviewComment comment,
+  }) async {
+    await _checkAnnotatable(requestId, uid, comment.version);
+    await _requests
+        .doc(requestId)
+        .collection('comments')
+        .doc(comment.id)
+        .delete();
+  }
+
+  /// 担当の編集者が、指示に「対応済み」の印を付ける（外すこともできる）。
+  Future<void> setCommentResolved({
+    required String requestId,
+    required String commentId,
+    required bool resolved,
+  }) =>
+      _requests
+          .doc(requestId)
+          .collection('comments')
+          .doc(commentId)
+          .update({'resolved': resolved});
+
+  String _validComment(int startMs, int? endMs, String text) {
+    final body = text.trim();
+    if (body.isEmpty) throw RequestStateException('指示の内容を入力してください');
+    if (body.length > maxCommentLength) {
+      throw RequestStateException('指示は$maxCommentLength文字以内で入力してください');
+    }
+    if (startMs < 0 || (endMs != null && endMs <= startMs)) {
+      throw RequestStateException('終了の時間は、開始より後にしてください');
+    }
+    return body;
+  }
+
+  Future<void> _checkAnnotatable(
+      String requestId, String uid, int version) async {
+    final snap = await _requests.doc(requestId).get();
+    if (!snap.exists) throw RequestStateException('依頼が見つかりません');
+    final r = _Snapshot.from(snap);
+    if (r.requesterId != uid ||
+        r.status != RequestStatus.review ||
+        r.approvedVersion != null ||
+        r.submissionCount != version) {
+      throw RequestStateException('依頼の状態が変わっています。画面を更新して確認してください');
+    }
+  }
+
   /// 問合せの履歴（古い順）。
   Stream<List<Inquiry>> watchInquiries(String id) =>
       _requests.doc(id).collection('inquiries').snapshots().map((q) => [
@@ -622,6 +728,156 @@ class RequestRepository {
       if (thumbPath != null) await _storage.delete(thumbPath);
       rethrow;
     }
+  }
+
+  /// 依頼のない動画を直接アップロードする。[reviewerId] に承認を頼む（[askReview] が true）か、
+  /// 編集中の動画としてダッシュボードに出す（false）。[requestId] は入力画面で1回だけ採番する。
+  ///
+  /// 承認する人を依頼者（requesterId）、アップロードした人を担当編集者にするので、
+  /// このあとの承認・修正依頼・再提出・投稿は、依頼から始めた場合と同じ操作になる。
+  Future<void> createDirectUpload({
+    required String requestId,
+    required String uid,
+    required String title,
+    required String reviewerId,
+    required String reviewerName,
+    required bool askReview,
+    required UploadFile file,
+  }) async {
+    final name = title.trim();
+    if (name.isEmpty) throw RequestStateException('動画タイトルを入力してください');
+    if (reviewerId.isEmpty) throw RequestStateException('承認する人を選んでください');
+    if (reviewerId == uid) {
+      throw RequestStateException('承認する人には、自分以外のスタッフを選んでください');
+    }
+    if (!isVideoFileName(file.name)) {
+      throw RequestStateException('動画ファイル（mp4・mov・m4v・webm）を選んでください');
+    }
+    final ref = _requests.doc(requestId);
+    // 再試行：追加できていれば何もしない。まだ無い依頼を読めないルールの場合は、書き込みで確かめる。
+    if ((await ref.get()).exists) return;
+    final uploaderName = await _displayName(uid);
+    final dir = 'direct/$uid/$requestId';
+    final path = '$dir/${_safe(file.name)}';
+    await _storage.upload(path, file,
+        contentType: StorageService.contentTypeFor(file.name, video: true));
+    final thumbPath = await _uploadThumbnail('$dir/thumb.jpg', file);
+    final status = askReview ? RequestStatus.review : RequestStatus.editing;
+    final batch = _db.batch();
+    batch.set(ref, {
+      'source': 'direct',
+      'uploaderId': uid,
+      'requesterId': reviewerId,
+      'requesterName': reviewerName,
+      'editorId': uid,
+      if (uploaderName != null) 'editorName': uploaderName,
+      'status': status.name,
+      'title': name,
+      'brief': Brief(title: name).toMap(),
+      'dueDate': null,
+      'attachments': <Object>[],
+      'reviewReason': null,
+      'revisionNote': null,
+      'reviewRound': 0,
+      'submissionCount': 1,
+      'approvedVersion': null,
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    batch.set(ref.collection('submissions').doc('v1'), {
+      'version': 1,
+      'name': file.name,
+      'path': path,
+      'size': file.size,
+      if (thumbPath != null) 'thumbPath': thumbPath,
+      'uploadedBy': uid,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    if (askReview) {
+      batch.set(_notifications.doc('${requestId}_review_1'), {
+        'requestId': requestId,
+        'type': NotificationType.reviewRequested.name,
+        'audience': 'user',
+        'recipientId': reviewerId,
+        'actorId': uid,
+        'message':
+            '承認の依頼が届きました：$name${uploaderName == null ? '' : '（$uploaderName様より）'}',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
+    try {
+      await batch.commit();
+    } catch (_) {
+      // 記録を残せなかったときは、保存した動画も消す。
+      await _storage.delete(path);
+      if (thumbPath != null) await _storage.delete(thumbPath);
+      rethrow;
+    }
+  }
+
+  /// 承認を依頼できる相手（自分以外の登録済みスタッフ）。名前順。
+  Future<List<StaffUser>> reviewerCandidates(String uid,
+      {required bool directory}) async {
+    final roles = await _db.collection('roles').get();
+    final eligible = {
+      for (final doc in roles.docs)
+        if (StaffAccess.fromRole(doc.data()['role']).canRequest) doc.id,
+    };
+    final users = directory
+        ? await watchStaffDirectory(uid).first
+        : await watchUsers().first;
+    return [
+      for (final user in users)
+        if (user.uid != uid && eligible.contains(user.uid)) user,
+    ]..sort((a, b) => a.name.compareTo(b.name));
+  }
+
+  /// 直接アップロードした動画を、承認される前に、アップロードした本人が取り消す。
+  Future<void> cancelDirectUpload(
+      {required String requestId, required String uid}) async {
+    final ref = _requests.doc(requestId);
+    final snap = await ref.get();
+    if (!snap.exists) throw RequestStateException('依頼が見つかりません');
+    final r = _Snapshot.from(snap);
+    if (!r.direct || r.editorId != uid) {
+      throw RequestStateException('アップロードした本人だけが取り消せます');
+    }
+    if (r.status == RequestStatus.posted || r.approvedVersion != null) {
+      throw RequestStateException('承認後の動画は取り消せません');
+    }
+    final subs = await ref.collection('submissions').get();
+    await _deleteRecords(ref, subs.docs);
+    // 直接アップロードした動画と静止画も消す（消せなくても、取り消しは済んでいる）。
+    for (final d in subs.docs) {
+      final video = Submission.fromMap(d.data());
+      for (final path in [video.path, video.thumbPath]) {
+        if (path != null && path.startsWith('direct/$uid/')) {
+          await _storage.delete(path);
+        }
+      }
+    }
+  }
+
+  /// 依頼と、その下の記録（提出動画・修正指示・問合せ・時間指定の指示）をまとめて消す。
+  /// [notify] で、同じ書き込みに通知を足せる。
+  Future<void> _deleteRecords(DocumentReference<Map<String, dynamic>> ref,
+      List<QueryDocumentSnapshot<Map<String, dynamic>>> submissions,
+      {void Function(WriteBatch)? notify}) async {
+    final revs = await ref.collection('revisions').get();
+    // 問合せと指示は、読めない（記録がない）場合は、消すものがないものとして進める。
+    final extra = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+    for (final name in const ['inquiries', 'comments']) {
+      try {
+        extra.addAll((await ref.collection(name).get()).docs);
+      } catch (_) {}
+    }
+    final batch = _db.batch();
+    for (final d in [...submissions, ...revs.docs, ...extra]) {
+      batch.delete(d.reference);
+    }
+    batch.delete(ref);
+    notify?.call(batch);
+    await batch.commit();
   }
 
   /// 動画の最初の1コマをJPEGにして [path] に保存する。保存したパスを返す。
@@ -825,6 +1081,7 @@ class RequestRepository {
     required String requestId,
     required String uid,
     required String instruction,
+    String? notice,
   }) async {
     if (instruction.trim().isEmpty) {
       throw RequestStateException('修正内容を入力してください');
@@ -851,7 +1108,7 @@ class RequestRepository {
         id: '${requestId}_revision_${r.submissionCount}',
         type: NotificationType.revisionRequested,
         recipientId: r.editorId,
-        message: '修正指示：${r.title}\n${instruction.trim()}',
+        message: '修正指示：${r.title}\n${(notice ?? instruction).trim()}',
       ),
     );
   }
@@ -1058,7 +1315,9 @@ class RequestRepository {
         id: '${requestId}_review_$version',
         type: NotificationType.reviewRequested,
         recipientId: r.requesterId,
-        message: version == 1 ? '初稿が届きました：${r.title}' : '修正動画が届きました：${r.title}',
+        message: r.status == RequestStatus.revision
+            ? '修正動画が届きました：${r.title}'
+            : '初稿が届きました：${r.title}',
       ),
     );
   }
@@ -1090,19 +1349,9 @@ class RequestRepository {
       throw RequestStateException('承認後の依頼は取り消せません');
     }
     final subs = await ref.collection('submissions').get();
-    final revs = await ref.collection('revisions').get();
-    // 問合せ履歴も一緒に消す。読めない（記録がない）場合は、消すものがないものとして進める。
-    var inquiries = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
-    try {
-      inquiries = (await ref.collection('inquiries').get()).docs;
-    } catch (_) {}
-    final batch = _db.batch();
-    for (final d in [...subs.docs, ...revs.docs, ...inquiries]) {
-      batch.delete(d.reference);
-    }
-    batch.delete(ref);
     final editor = r.editorId;
-    if (editor != null) {
+    await _deleteRecords(ref, subs.docs, notify: (batch) {
+      if (editor == null) return;
       batch.set(_notifications.doc('${requestId}_cancelled'), {
         'requestId': requestId,
         'type': NotificationType.cancelled.name,
@@ -1112,8 +1361,7 @@ class RequestRepository {
         'message': '依頼が取り消されました：${r.title}',
         'createdAt': FieldValue.serverTimestamp(),
       });
-    }
-    await batch.commit();
+    });
   }
 
   /// 投稿済み（ライブラリにある）依頼を削除する。依頼者（直接追加した動画は追加した人）本人と、
@@ -1133,11 +1381,6 @@ class RequestRepository {
       throw RequestStateException('投稿済みの依頼だけ削除できます');
     }
     final subs = await ref.collection('submissions').get();
-    final revs = await ref.collection('revisions').get();
-    var inquiries = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
-    try {
-      inquiries = (await ref.collection('inquiries').get()).docs;
-    } catch (_) {}
     for (final d in subs.docs) {
       final video = Submission.fromMap(d.data());
       if (video.path.isNotEmpty && !await _storage.delete(video.path)) {
@@ -1145,16 +1388,12 @@ class RequestRepository {
       }
       // ライブラリから追加した動画は、静止画も消す（消せなくても、削除は続ける）。
       final thumb = video.thumbPath;
-      if (thumb != null && thumb.startsWith('library/')) {
+      if (thumb != null &&
+          (thumb.startsWith('library/') || thumb.startsWith('direct/'))) {
         await _storage.delete(thumb);
       }
     }
-    final batch = _db.batch();
-    for (final d in [...subs.docs, ...revs.docs, ...inquiries]) {
-      batch.delete(d.reference);
-    }
-    batch.delete(ref);
-    await batch.commit();
+    await _deleteRecords(ref, subs.docs);
   }
 
   Future<bool> _isManager(String uid) async =>
@@ -1248,7 +1487,8 @@ class _Snapshot {
         submissionCount = (s.data()!['submissionCount'] as num?)?.toInt() ?? 0,
         approvedVersion = (s.data()!['approvedVersion'] as num?)?.toInt(),
         reviewRound = (s.data()!['reviewRound'] as num?)?.toInt() ?? 0,
-        inquiryFromRevision = s.data()!['inquiryFrom'] == 'revision';
+        inquiryFromRevision = s.data()!['inquiryFrom'] == 'revision',
+        direct = s.data()!['source'] == 'direct';
 
   final RequestStatus status;
   final String requesterId;
@@ -1258,6 +1498,7 @@ class _Snapshot {
   final int? approvedVersion;
   final int reviewRound;
   final bool inquiryFromRevision;
+  final bool direct;
 }
 
 /// 2つのクエリ購読を結合し、どちらかが更新されるたびに重複なしで流す。

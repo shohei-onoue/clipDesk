@@ -121,6 +121,7 @@ class VideoRequest {
     this.inquirerIds = const [],
     this.inquiryFromRevision = false,
     this.libraryUpload = false,
+    this.directUpload = false,
   });
 
   final String id;
@@ -138,6 +139,10 @@ class VideoRequest {
 
   /// 完成済みの動画を、ライブラリから直接追加したものか（指示書・添付・通知はない）。
   final bool libraryUpload;
+
+  /// 依頼のない動画を直接アップロードしたものか（指示書・添付・納期はない）。
+  /// このとき requesterId は承認を頼まれた人、editorId はアップロードした人。
+  final bool directUpload;
 
   /// 問合せが、修正の依頼の内容についてのものか（回答すると、受付待ちではなく修正に戻る）。
   final bool inquiryFromRevision;
@@ -196,6 +201,7 @@ class VideoRequest {
       requesterName: m['requesterName'] as String?,
       inquiryFromRevision: m['inquiryFrom'] == 'revision',
       libraryUpload: m['source'] == 'library',
+      directUpload: m['source'] == 'direct',
       inquirerIds: [
         for (final x in (m['inquirerIds'] as List?) ?? const [])
           if (x is String) x,

@@ -2,6 +2,7 @@
 function requestSummary(data) {
   return {
     status: data.status,
+    source: data.source ?? null,
     title: data.title ?? '',
     requesterId: data.requesterId,
     editorId: data.editorId ?? null,

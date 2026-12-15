@@ -13,7 +13,9 @@ import '../domain/video_request.dart';
 import '../widgets/app_bottom_bar.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/app_header.dart';
+import '../widgets/app_icon.dart';
 import '../widgets/attachment_thumb.dart';
+import '../widgets/direct_upload_dialog.dart';
 import '../widgets/home_widgets.dart';
 import '../widgets/list_helpers.dart';
 import '../widgets/role_builder.dart';
@@ -46,6 +48,13 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
             : Services.repo.watchActiveRequests(statuses: tab.statuses),
       );
 
+  /// 依頼のない動画を、状態と承認する人を指定してアップロードする。
+  Future<void> _uploadDirect(String uid) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (!await showDirectUploadDialog(context, uid: uid)) return;
+    messenger.showSnackBar(const SnackBar(content: Text('アップロードしました')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final r = context.r;
@@ -67,8 +76,8 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                 builder: (context, uid, role) => StreamBuilder<StaffAccess>(
                   stream: _accessStreams.putIfAbsent(
                       uid, () => Services.repo.watchAccess(uid)),
-                  builder: (context, access) => Column(
-                    children: [
+                  builder: (context, access) => Stack(children: [
+                    Column(children: [
                       // タブは、データを取っている間も消さない。
                       Align(
                         alignment: Alignment.centerLeft,
@@ -124,11 +133,15 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                                               ? DesktopLayout.contentMaxWidth
                                               : r.x(393)),
                                       child: GridView.builder(
+                                        // 下は、右下のボタンがカードに重ならない分をあける。
                                         padding: desktop
-                                            ? const EdgeInsets.all(
-                                                DesktopLayout.pagePadding)
-                                            : EdgeInsets.fromLTRB(r.x(14),
-                                                r.x(16), r.x(14), r.x(16)),
+                                            ? const EdgeInsets.fromLTRB(
+                                                DesktopLayout.pagePadding,
+                                                DesktopLayout.pagePadding,
+                                                DesktopLayout.pagePadding,
+                                                88)
+                                            : EdgeInsets.fromLTRB(
+                                                r.x(14), r.x(16), r.x(14), 88),
                                         // 文字が大きいときは、カードの文字が入るよう高さを広げる。
                                         // 「中」「大」は幅が足りないので、1列の全幅にする（A案）。
                                         gridDelegate: desktop
@@ -182,8 +195,22 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                           },
                         ),
                       ),
-                    ],
-                  ),
+                    ]),
+                    if (access.data?.canEdit ?? false)
+                      Positioned(
+                        right: 16,
+                        bottom: 16,
+                        child: FloatingActionButton(
+                          tooltip: '動画を直接アップロード',
+                          backgroundColor: PartColors.toggleFill,
+                          foregroundColor: AppColors.on(PartColors.toggleFill),
+                          onPressed: () => _uploadDirect(uid),
+                          child: AppIcon(AppIcons.upload,
+                              size: 32,
+                              color: AppColors.on(PartColors.toggleFill)),
+                        ),
+                      ),
+                  ]),
                 ),
               ),
             ),
@@ -335,8 +362,8 @@ class ProgressCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: AppText.noto(r.x(12), height: 1.3)),
                         SizedBox(height: r.x(2)),
-                        info(b.videoType),
-                        info(b.platform),
+                        info(request.directUpload ? '直接アップロード' : b.videoType),
+                        if (!request.directUpload) info(b.platform),
                         const Spacer(),
                         Text('進捗状況', style: AppText.noto(r.x(12), height: 1.3)),
                         SizedBox(height: r.x(4)),

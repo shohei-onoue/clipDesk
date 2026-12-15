@@ -276,7 +276,7 @@ class _LibraryCardState extends State<_LibraryCard> {
                     path: video.path,
                     title: request.brief.title,
                     // 直接追加した動画には指示書がないので、資料のボタンを出さない。
-                    onDocs: request.libraryUpload
+                    onDocs: request.libraryUpload || request.directUpload
                         ? null
                         : () => showRequestDocsDialog(context,
                             request: request, uid: uid, role: role)),
