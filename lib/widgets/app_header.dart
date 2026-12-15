@@ -48,7 +48,12 @@ class AppHeader extends StatelessWidget {
   /// - 戻る操作の途中（画面が閉じていく間）の二重タップ：2画面分戻ってしまう。
   /// - 画面が切り替わっている最中のタップ：戻った先の画面の同じ位置にある
   ///   ボタン（メイン画面ではログアウト）を、意図せず押してしまう。
-  void _onLeading(BuildContext context) {
+  void _onLeading(BuildContext context) => _leave(context, onLeading);
+
+  /// ヘッダーを出さない画面の「戻る」。ヘッダーの戻るボタンと同じ動き。
+  static void back(BuildContext context) => _leave(context, null);
+
+  static void _leave(BuildContext context, VoidCallback? onLeading) {
     final route = ModalRoute.of(context);
     if (route != null) {
       if (!route.isCurrent) return;
@@ -57,7 +62,7 @@ class AppHeader extends StatelessWidget {
       if (moving) return;
     }
     if (onLeading != null) {
-      onLeading!();
+      onLeading();
     } else if (Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
     } else {

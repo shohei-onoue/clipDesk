@@ -48,6 +48,9 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
   String? _accessUid;
   Stream<StaffAccess>? _access;
 
+  /// 全画面と通常の表示を切り替えても、中の状態（処理中の操作など）を作り直さない。
+  final _contentKey = GlobalKey();
+
   @override
   void didUpdateWidget(covariant RequestDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -61,30 +64,40 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     return StreamBuilder<VideoRequest?>(
       key: ValueKey(widget.requestId),
       stream: _request,
-      builder: (context, snap) => Scaffold(
-        backgroundColor: AppColors.ink,
-        bottomNavigationBar: const AppBottomBar(),
-        drawer: const AppDrawer(),
-        body: SafeArea(
-          child: Column(children: [
-            AppHeader(
-              title: snap.data?.status == RequestStatus.needsInfo
-                  ? '依頼内容'
-                  : '依頼確認',
-            ),
-            Expanded(
-              child: DesktopBody(
-                maxWidth: 820,
-                child: RoleBuilder(
-                  dark: true,
-                  builder: (context, uid, role) =>
-                      _buildRequest(context, snap, uid, role),
-                ),
+      builder: (context, snap) {
+        // 依頼者の動画確認は、動画を全画面で見る。
+        final theater = snap.data?.status == RequestStatus.review &&
+            snap.data?.requesterId == Services.uid;
+        final content = KeyedSubtree(
+          key: _contentKey,
+          child: RoleBuilder(
+            dark: true,
+            builder: (context, uid, role) =>
+                _buildRequest(context, snap, uid, role),
+          ),
+        );
+        if (theater) {
+          return Scaffold(
+            backgroundColor: Colors.black,
+            body: SafeArea(child: content),
+          );
+        }
+        return Scaffold(
+          backgroundColor: AppColors.ink,
+          bottomNavigationBar: const AppBottomBar(),
+          drawer: const AppDrawer(),
+          body: SafeArea(
+            child: Column(children: [
+              AppHeader(
+                title: snap.data?.status == RequestStatus.needsInfo
+                    ? '依頼内容'
+                    : '依頼確認',
               ),
-            ),
-          ]),
-        ),
-      ),
+              Expanded(child: DesktopBody(maxWidth: 820, child: content)),
+            ]),
+          ),
+        );
+      },
     );
   }
 
@@ -147,9 +160,6 @@ class _BodyState extends State<_Body> {
 
   /// 時間を指定した指示（全部の版）。画面の組み替えで購読し直さないように持っておく。
   late final _comments = Services.repo.watchComments(q.id);
-
-  /// 動画の確認画面で、指示を入力している間は、周りの案内とボタンを隠す。
-  bool _composing = false;
 
   // 問合せ中の依頼者が、ダイアログで直した内容（再送信するまでは画面の中だけ）。
   Brief? _briefEdit;
@@ -1091,48 +1101,45 @@ class _BodyState extends State<_Body> {
               ],
             ]),
           );
-      return Column(children: [
-        // 指示の入力中は隠す。Visibility で場所を保ち、動画を作り直さない。
-        Visibility(
-          visible: !_composing,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(r.x(14), r.x(8), r.x(14), 0),
-            child: _noticeBar(),
-          ),
-        ),
-        Expanded(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(r.x(14), r.x(8), r.x(14), r.x(4)),
-            // 動画の下から、その時間への指示を書ける。
-            child: SubmissionPlayer(
+      void back() => AppHeader.back(context);
+      final title = q.brief.title.isEmpty ? '（題名なし）' : q.brief.title;
+      // 動画がまだ出せないときも、戻る・ボタンは使えるようにする。
+      return SubmissionPlayer(
+          request: q,
+          emptyBuilder: (context, message) => Column(children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: IconButton(
+                    tooltip: '戻る',
+                    color: AppColors.on(Colors.black),
+                    onPressed: back,
+                    icon: const Icon(Icons.arrow_back),
+                  ),
+                ),
+                Expanded(
+                  child: Center(
+                      child: Text(message,
+                          style: AppText.dark(14,
+                              weight: FontWeight.w400,
+                              color: AppColors.on(Colors.black)))),
+                ),
+                if (reviewing)
+                  Padding(
+                    padding: const EdgeInsets.all(AppSpace.s3),
+                    child: reviewButtons,
+                  ),
+              ]),
+          pickedBuilder: (context, submission) => ReviewView(
+                key: ValueKey(submission.path),
                 request: q,
-                expand: true,
+                uid: widget.uid,
+                submission: submission,
+                title: title,
+                notice: _notice(),
+                onClose: back,
                 onDocs: openDocs,
-                pickedBuilder: (context, submission) => ReviewView(
-                      key: ValueKey(submission.path),
-                      request: q,
-                      uid: widget.uid,
-                      submission: submission,
-                      onDocs: openDocs,
-                      onComposing: (v) {
-                        if (mounted) setState(() => _composing = v);
-                      },
-                    )),
-          ),
-        ),
-        Visibility(
-          visible: !_composing,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(r.x(14), r.x(8), r.x(14), r.x(12)),
-            child: reviewing
-                ? reviewButtons
-                : (canCancel
-                    ? HoldToCancelButton(
-                        busy: _busy, onConfirmed: _cancelRequest)
-                    : const SizedBox.shrink()),
-          ),
-        ),
-      ]);
+                actions: reviewing ? reviewButtons : null,
+              ));
     }
     if (ownerInquiry) {
       return Column(children: [

@@ -219,8 +219,14 @@ void main() {
       player = VideoPanelController();
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
-          body:
-              ReviewView(request: q, uid: uid, submission: sub, player: player),
+          body: ReviewView(
+              request: q,
+              uid: uid,
+              submission: sub,
+              title: '告知動画',
+              onClose: () {},
+              actions: const SizedBox(height: 56),
+              player: player),
         ),
       ));
       await tester.pump();
@@ -246,9 +252,14 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       });
       await tester.pumpAndSettle();
+      // 保存すると入力欄は閉じて、指示の文章が動画の上に出る。
+      expect(find.byType(TextField), findsNothing);
       expect(find.text('00:12〜00:17'), findsOneWidget);
       expect(find.text('ロゴを大きく'), findsOneWidget);
-      expect(find.text('指示 1件'), findsOneWidget);
+      await tester.tap(find.text('指示 1件'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('指示を直す'), findsOneWidget);
+      expect(find.text('ロゴを大きく'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -282,6 +293,9 @@ void main() {
           await add(1000, '長い指示の文章です。' * 6, end: 9000);
         });
         await open(tester, size: size);
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.textContaining('指示 1件'));
+        await tester.pump();
         expect(tester.takeException(), isNull);
         await tester.tap(find.textContaining('に指示を書く'));
         await tester.pump();

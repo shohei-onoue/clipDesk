@@ -19,11 +19,15 @@ class SubmissionPlayer extends StatelessWidget {
       required this.request,
       this.onDocs,
       this.expand = false,
-      this.pickedBuilder});
+      this.pickedBuilder,
+      this.emptyBuilder});
 
   /// 指定すると、出す版が決まったあとの表示を差し替える（時間指定の指示の画面など）。
   final Widget Function(BuildContext context, Submission submission)?
       pickedBuilder;
+
+  /// 出せる版がないとき（読み込み中を含む）の表示を差し替える。引数は状況を伝える文章。
+  final Widget Function(BuildContext context, String message)? emptyBuilder;
   final VideoRequest request;
 
   /// true なら、置かれた場所の高さいっぱいに広げる（Expanded の中で使う）。
@@ -48,16 +52,18 @@ class SubmissionPlayer extends StatelessWidget {
         }
         final build = pickedBuilder;
         if (pick != null && build != null) return build(context, pick);
+        final message = snap.connectionState == ConnectionState.waiting
+            ? '読み込んでいます…'
+            : '提出された動画はありません';
+        final empty = emptyBuilder;
+        if (pick == null && empty != null) return empty(context, message);
         return _Frame(
           // 動画があるときは、資料アイコンを操作列の右端に置く。動画がないときだけ、右下に重ねる。
           onDocs: pick == null ? onDocs : null,
           expand: expand,
           child: pick == null
               ? Center(
-                  child: Text(
-                      snap.connectionState == ConnectionState.waiting
-                          ? '読み込んでいます…'
-                          : '提出された動画はありません',
+                  child: Text(message,
                       style: AppText.dark(14, weight: FontWeight.w400)))
               : VideoPanel(
                   key: ValueKey(pick.path),
@@ -210,7 +216,9 @@ class VideoPanel extends StatefulWidget {
       this.audio = false,
       this.controller,
       this.markers = const [],
-      this.showTitle = true});
+      this.immersive = false,
+      this.above,
+      this.below});
   final String path;
 
   /// 外から再生を操作するとき。
@@ -219,8 +227,13 @@ class VideoPanel extends StatefulWidget {
   /// 再生位置のバーに出す印。
   final List<VideoMarker> markers;
 
-  /// false なら、操作列の下の題名を出さない（高さが足りない画面向け）。
-  final bool showTitle;
+  /// true なら、動画を置かれた場所いっぱいに出し、操作を動画の下側に重ねる。
+  /// 題名と資料アイコンは出さない（呼び出し側が重ねる）。動画をタップすると再生・一時停止。
+  final bool immersive;
+
+  /// [immersive] のとき、再生位置のバーの上・操作列の下に重ねるもの。
+  final Widget? above;
+  final Widget? below;
 
   /// 音声だけのファイル。映像の代わりに音符を出す。
   final bool audio;
@@ -390,29 +403,95 @@ class _VideoPanelState extends State<VideoPanel> {
   @override
   Widget build(BuildContext context) {
     final c = _c;
-    if (_error != null) {
-      return Center(
-          child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Text('エラー：動画を再生できません。通信を確認して、もう一度開いてください',
-            textAlign: TextAlign.center,
-            style: AppText.dark(14,
-                weight: FontWeight.w400, color: AppColors.on(Colors.black))),
-      ));
-    }
-    if (c == null) {
-      return Center(
-          child: CircularProgressIndicator(color: AppColors.on(Colors.black)));
-    }
+    final Widget? status = _error != null
+        ? Center(
+            child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text('エラー：動画を再生できません。通信を確認して、もう一度開いてください',
+                textAlign: TextAlign.center,
+                style: AppText.dark(14,
+                    weight: FontWeight.w400,
+                    color: AppColors.on(Colors.black))),
+          ))
+        : c == null
+            ? Center(
+                child: CircularProgressIndicator(
+                    color: AppColors.on(Colors.black)))
+            : null;
+    if (widget.immersive) return _immersive(c, status);
+    if (status != null) return status;
     return Column(children: [
-      Expanded(
-        child: Center(
-            child: widget.audio
-                ? Icon(Icons.music_note,
-                    size: 96, color: AppColors.on(Colors.black))
-                : AspectRatio(
-                    aspectRatio: c.value.aspectRatio, child: VideoPlayer(c))),
+      Expanded(child: _picture(c!)),
+      _controls(c),
+    ]);
+  }
+
+  Widget _picture(VideoPlayerController c) => Center(
+      child: widget.audio
+          ? Icon(Icons.music_note, size: 96, color: AppColors.on(Colors.black))
+          : AspectRatio(
+              aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)));
+
+  /// 動画を全面に出して、操作を下側に重ねる。
+  Widget _immersive(VideoPlayerController? c, Widget? status) {
+    return Stack(fit: StackFit.expand, children: [
+      if (status != null)
+        status
+      else
+        Semantics(
+          button: true,
+          label: _playing ? '動画を一時停止' : '動画を再生',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _playing ? _pause() : _play(),
+            child: _picture(c!),
+          ),
+        ),
+      // 止まっているときは、中央に再生の印を出す（タップは下の動画が受ける）。
+      if (status == null && !_playing)
+        IgnorePointer(
+          child: Center(
+            child: Icon(Icons.play_circle_fill,
+                size: 72,
+                color: AppColors.on(Colors.black).withValues(alpha: 0.7)),
+          ),
+        ),
+      Positioned.fill(
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          // 高さが足りない画面では、下側を基準にスクロールする。
+          child: SingleChildScrollView(
+            reverse: true,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0),
+                    Colors.black.withValues(alpha: 0.65),
+                    Colors.black.withValues(alpha: 0.85),
+                  ],
+                  stops: const [0, 0.25, 1],
+                ),
+              ),
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (widget.above != null) widget.above!,
+                    if (status == null) _controls(c!),
+                    if (widget.below != null) widget.below!,
+                  ]),
+            ),
+          ),
+        ),
       ),
+    ]);
+  }
+
+  /// 再生位置のバーと操作列。
+  Widget _controls(VideoPlayerController c) =>
       // 再生位置のバー：赤い線に白い丸。丸をタップして左右に動かすと、再生位置が動く。
       ValueListenableBuilder<VideoPlayerValue>(
         valueListenable: c,
@@ -420,7 +499,7 @@ class _VideoPanelState extends State<VideoPanel> {
           final total = v.duration.inMilliseconds.toDouble();
           final pos =
               (_drag ?? _posMs).clamp(0, total > 0 ? total : 1).toDouble();
-          return Column(children: [
+          return Column(mainAxisSize: MainAxisSize.min, children: [
             SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 trackHeight: 3,
@@ -486,7 +565,7 @@ class _VideoPanelState extends State<VideoPanel> {
                       weight: FontWeight.w400,
                       color: AppColors.on(Colors.black))),
               const Spacer(),
-              if (widget.onDocs != null)
+              if (widget.onDocs != null && !widget.immersive)
                 IconButton(
                   tooltip: '依頼の詳細を開く',
                   onPressed: widget.onDocs,
@@ -495,7 +574,7 @@ class _VideoPanelState extends State<VideoPanel> {
                 ),
             ]),
             // 動画の題名：操作列の下に1行（依頼時のタイトル）。
-            if (widget.showTitle)
+            if (!widget.immersive)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
                 child: Row(children: [
@@ -510,9 +589,7 @@ class _VideoPanelState extends State<VideoPanel> {
               ),
           ]);
         },
-      ),
-    ]);
-  }
+      );
 
   /// 秒数の表示（1時間未満は m:ss、以上は h:mm:ss）。
   static String _fmt(Duration d) {
