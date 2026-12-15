@@ -132,6 +132,11 @@ class RequestRepository {
       .snapshots()
       .map((q) => q.docs.map(_profile).toList());
 
+  /// 全アカウントを1回だけ取る。`snapshots().first` は、端末に残っている一部（自分の分だけ）が
+  /// 先に届くことがあるため、候補の一覧にはサーバーの結果を待つ `get()` を使う。
+  Future<List<StaffUser>> _fetchUsers() async =>
+      (await _db.collection('users').get()).docs.map(_profile).toList();
+
   StaffUser _profile(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data();
     return StaffUser(
@@ -176,7 +181,7 @@ class RequestRepository {
       for (final doc in roles.docs)
         if (StaffAccess.fromRole(doc.data()['role']).canEdit) doc.id,
     };
-    final users = await watchUsers().first;
+    final users = await _fetchUsers();
     return [
       for (final user in users)
         if (user.uid != currentEditorId &&
@@ -824,8 +829,15 @@ class RequestRepository {
         if (StaffAccess.fromRole(doc.data()['role']).canRequest) doc.id,
     };
     final users = directory
-        ? await watchStaffDirectory(uid).first
-        : await watchUsers().first;
+        ? [
+            for (final doc
+                in (await _db.collection('staffDirectory').get()).docs)
+              StaffUser(
+                  uid: doc.id,
+                  name: doc.data()['name'] as String? ?? '',
+                  email: ''),
+          ]
+        : await _fetchUsers();
     return [
       for (final user in users)
         if (user.uid != uid && eligible.contains(user.uid)) user,
